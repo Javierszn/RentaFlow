@@ -1,0 +1,44 @@
+<header class="page-head"><div><h1>Auditoría</h1><p>Consulta el historial de cambios en contratos, cargos y facturas.</p></div></header>
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>Bitácora de actividad</h2><p>Cambios registrados por usuarios y procesos del sistema.</p></div>
+    <form class="flex items-end flex-wrap gap-2" (submit)="$event.preventDefault(); filter(entity.value)">
+      <label class="field">ID de entidad<input #entity type="search" placeholder="Filtrar por UUID" [attr.aria-invalid]="!!filterError()" /></label>
+      <button class="btn btn-secondary" type="submit"><rf-icon name="Search" [size]="16" />Filtrar</button>
+      @if (entityId()) { <button class="btn btn-text" type="button" (click)="entity.value = ''; filter('')">Limpiar</button> }
+    </form>
+  </header>
+  @if (filterError()) { <p class="form-alert mx-4 mb-2" role="alert">{{ filterError() }}</p> }
+  @if (entries.error()) { <rf-state kind="error" title="No se pudo cargar la bitácora" (retry)="entries.reload()" /> }
+  @else if (entries.isLoading()) { <rf-state kind="loading" title="Cargando movimientos…" /> }
+  @else if (entries.hasValue() && entries.value().length) {
+    <div class="table-scroll"><table class="data">
+      <thead><tr><th>Fecha</th><th>Usuario</th><th>Entidad</th><th>Acción</th><th><span class="sr-only">Detalle</span></th></tr></thead>
+      <tbody>
+        @for (entry of entries.value(); track entry.id) {
+          <tr><td class="whitespace-nowrap">{{ entry.createdAt | localDate:true }}</td><td class="break-all"><strong>{{ user(entry.userId) }}</strong></td>
+            <td>{{ entities[entry.entityName] ?? entry.entityName }}<small>{{ entry.entityId.slice(0, 8) }}</small></td>
+            <td><rf-status [value]="entry.action" /></td>
+            <td class="table-actions"><button class="btn btn-text" type="button" (click)="selected.set(entry)">Ver cambios <rf-icon name="ArrowRight" [size]="15" /></button></td>
+          </tr>
+        }
+      </tbody>
+    </table></div>
+  } @else { <rf-state title="Sin movimientos en esta página" /> }
+  <rf-pager [page]="page()" [hasNext]="entries.hasValue() && entries.value().length === size" [busy]="entries.isLoading()" (changed)="page.set($event)" />
+</section>
+@if (selected(); as entry) {
+  <rf-modal title="Detalle del cambio" [description]="(entities[entry.entityName] ?? entry.entityName) + ' · ' + entry.entityId" [wide]="true" (closed)="selected.set(null)">
+    @if (diff().length) {
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Campo</th><th>Valor anterior</th><th>Valor nuevo</th></tr></thead>
+        <tbody>
+          @for (item of diff(); track item.key) {
+            <tr><td><strong>{{ item.label }}</strong></td><td class="break-all">{{ item.before }}</td><td class="break-all">{{ item.after }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    } @else { <rf-state title="No hay diferencias en los campos registrados" /> }
+  </rf-modal>
+}
+

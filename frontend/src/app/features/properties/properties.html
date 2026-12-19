@@ -1,0 +1,94 @@
+<header class="page-head">
+  <div><h1>Inmuebles</h1><p>Administra propiedades, unidades y arrendatarios de tu organización.</p></div>
+  @if (admin()) {
+    @if (tab() === 'units') {
+      <button class="btn btn-primary" type="button" (click)="editor.set({ kind: 'property' })"><rf-icon name="Plus" [size]="17" />Nueva propiedad</button>
+    } @else {
+      <button class="btn btn-primary" type="button" (click)="editor.set({ kind: 'tenant' })"><rf-icon name="Plus" [size]="17" />Nuevo arrendatario</button>
+    }
+  }
+</header>
+<div class="tabs" aria-label="Directorio">
+  <button type="button" [attr.aria-pressed]="tab() === 'units'" (click)="tab.set('units')"><rf-icon name="Building2" [size]="16" /> Propiedades y unidades</button>
+  <button type="button" [attr.aria-pressed]="tab() === 'tenants'" (click)="tab.set('tenants')"><rf-icon name="Users" [size]="16" /> Arrendatarios</button>
+</div>
+@if (tab() === 'units') {
+  @if (properties.hasValue()) {
+    @if (properties.value().length) {
+      <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 mb-5" aria-label="Selecciona una propiedad">
+        @for (item of properties.value(); track item.id) {
+          <button type="button" class="selection-card" [attr.aria-pressed]="selected()?.id === item.id" (click)="choose(item)">
+            <div class="flex items-center gap-3"><span class="organization-icon"><rf-icon name="Building2" [size]="18" /></span>
+              <div><strong class="block text-sm">{{ item.name }}</strong><span class="text-xs text-muted">{{ item.city }} · {{ item.totalFloors }} pisos</span></div>
+            </div>
+            <p class="text-xs text-muted mt-2">{{ item.address }} @if (!item.isActive) { <span class="badge">Inactiva</span> }</p>
+          </button>
+        }
+      </div>
+      <section class="panel">
+        <header class="panel-head">
+          <div><h2>{{ selected()?.name }}</h2><p>Locales, oficinas y consultorios</p></div>
+          @if (admin() && selected()) {
+            <div class="flex gap-2 flex-wrap">
+              <button class="btn btn-secondary" type="button" (click)="editor.set({ kind: 'property', property: selected() })">Editar propiedad</button>
+              <button class="btn btn-primary" type="button" (click)="editUnit()"><rf-icon name="Plus" [size]="16" />Nueva unidad</button>
+            </div>
+          }
+        </header>
+        <div class="filters !mb-0">
+          <label class="field">Piso<select #level [value]="floor()" (change)="floor.set(level.value)">
+            <option value="">Todos</option>@for (item of floors(); track item) { <option [value]="item">{{ item }}</option> }
+          </select></label>
+          <label class="field">Estatus<select #state [value]="status()" (change)="status.set(state.value)">
+            <option value="">Todos</option>@for (option of stateOptions; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
+          </select></label>
+        </div>
+        @if (units.error()) {
+          <rf-state kind="error" title="No se pudieron cargar las unidades" (retry)="units.reload()" />
+        } @else if (units.isLoading()) {
+          <rf-state kind="loading" title="Cargando unidades…" />
+        } @else if (filteredUnits().length) {
+          <div class="table-scroll"><table class="data">
+            <thead><tr><th>Unidad</th><th>Piso</th><th>Superficie</th><th>Renta base</th><th>Mantenimiento</th><th>Estatus</th>@if (admin()) { <th><span class="sr-only">Acciones</span></th> }</tr></thead>
+            <tbody>
+              @for (unit of filteredUnits(); track unit.id) {
+                <tr><td><strong>{{ unit.code }}</strong></td><td>{{ unit.floor }}</td><td>{{ unit.areaSqm }} m²</td><td>{{ unit.baseMonthlyRent | mxn }}</td>
+                  <td>{{ unit.defaultMaintenanceFee | mxn }}</td><td><rf-status [value]="unit.status" /></td>
+                  @if (admin()) { <td class="table-actions"><button class="btn btn-text" type="button" (click)="editUnit(unit)">Editar<span class="sr-only"> {{ unit.code }}</span></button></td> }
+                </tr>
+              }
+            </tbody>
+          </table></div>
+        } @else { <rf-state title="No hay unidades con estos filtros" /> }
+      </section>
+    } @else { <section class="panel"><rf-state title="Todavía no hay propiedades" detail="Las unidades se registran dentro de una propiedad." /></section> }
+  } @else {
+    <section class="panel">@if (properties.error()) { <rf-state kind="error" title="No se pudieron cargar las propiedades" (retry)="properties.reload()" /> }
+    @else { <rf-state kind="loading" title="Cargando propiedades…" /> }</section>
+  }
+} @else {
+  <section class="panel">
+    <header class="panel-head"><div><h2>Directorio de arrendatarios</h2><p>Consulta sus datos fiscales y de contacto.</p></div>
+      <label class="field"><span class="sr-only">Buscar arrendatario</span>
+        <input type="search" placeholder="Buscar por nombre, RFC o correo" #needle [value]="search()" (input)="search.set(needle.value)" />
+      </label>
+    </header>
+    @if (tenants.error()) { <rf-state kind="error" title="No se pudieron cargar los arrendatarios" (retry)="tenants.reload()" /> }
+    @else if (tenants.isLoading()) { <rf-state kind="loading" title="Cargando arrendatarios…" /> }
+    @else if (filteredTenants().length) {
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Razón social</th><th>RFC</th><th>Régimen / CFDI</th><th>Contacto</th><th>WhatsApp</th>@if (admin()) { <th><span class="sr-only">Acciones</span></th> }</tr></thead>
+        <tbody>
+          @for (tenant of filteredTenants(); track tenant.id) {
+            <tr><td><strong>{{ tenant.businessName }}</strong></td><td>{{ tenant.rfc }}</td><td>{{ tenant.taxRegime }} / {{ tenant.cfdiUse }}</td>
+              <td>{{ tenant.contactName }}<small>{{ tenant.email }}</small></td><td>{{ tenant.whatsAppPhone }}</td>
+              @if (admin()) { <td class="table-actions"><button class="btn btn-text" type="button" (click)="editor.set({ kind: 'tenant', tenant })">Editar<span class="sr-only"> {{ tenant.businessName }}</span></button></td> }
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    } @else { <rf-state title="No hay arrendatarios que mostrar" /> }
+  </section>
+}
+@if (editor(); as edit) { <rf-directory-editor [edit]="edit" (saved)="saved($event)" (closed)="editor.set(null)" /> }
+

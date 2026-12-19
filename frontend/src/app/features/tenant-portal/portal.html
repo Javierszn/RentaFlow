@@ -1,0 +1,87 @@
+<header class="page-head">
+  <div><h1>Mi portal</h1><p>{{ auth.profile()?.fullName }}, consulta tus contratos, cargos y comprobantes.</p></div>
+</header>
+@if (contracts.error()) {
+  <div class="panel mb-4"><rf-state kind="error" title="No se pudieron cargar tus contratos" (retry)="contracts.reload()" /></div>
+} @else if (contracts.isLoading()) {
+  <div class="panel mb-4"><rf-state kind="loading" title="Cargando tus contratos…" /></div>
+} @else if (active().length) {
+  <section class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 mb-5" aria-label="Contratos vigentes">
+    @for (contract of active(); track contract.id) {
+      <article class="panel p-4">
+        <div class="flex gap-3 items-start">
+          <span class="organization-icon"><rf-icon name="Building2" [size]="19" /></span>
+          <div class="min-w-0 flex-1"><h2 class="font-extrabold">{{ contract.unitCode }}</h2><p class="text-xs text-muted">{{ contract.propertyName }}</p></div>
+          <rf-status [value]="contract.status" />
+        </div>
+        <div class="grid grid-cols-2 gap-2 mt-4 border-t border-line pt-3">
+          <div><p class="text-xs text-muted">Fin de contrato</p><strong class="text-sm">{{ contract.endDate | localDate }}</strong></div>
+          <div><p class="text-xs text-muted">Renta mensual</p><strong class="text-sm">{{ contract.terms.monthlyRent | mxn }}</strong></div>
+        </div>
+      </article>
+    }
+  </section>
+} @else { <div class="panel mb-4"><rf-state title="Sin contratos vigentes" detail="Puedes consultar tus cargos históricos." /></div> }
+<section aria-labelledby="my-charges">
+  <div class="panel filters">
+    <div class="mr-auto"><h2 id="my-charges" class="font-extrabold">Mis cargos</h2>
+      @if (charges.hasValue()) { <p class="text-xs text-muted mt-1">Saldo del periodo <strong>{{ balance() | mxn }}</strong></p> }
+    </div>
+    <label class="field">Periodo<input type="month" [value]="month()" #period (change)="setMonth(period.value)" /></label>
+    <button class="btn btn-secondary" type="button" [disabled]="!month()" (click)="month.set('')">Todos los meses</button>
+  </div>
+  @if (charges.error()) { <div class="panel"><rf-state kind="error" title="No se pudieron cargar tus cargos" (retry)="charges.reload()" /></div> }
+  @else if (charges.isLoading()) { <div class="panel"><rf-state kind="loading" title="Cargando tus cargos…" /></div> }
+  @else if (currentRange().length) {
+    <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+      @for (charge of currentRange(); track charge.id) {
+        <article class="panel p-4 flex flex-col gap-3">
+          <div class="flex justify-between items-start gap-2">
+            <div>
+              <h3 class="font-extrabold">{{ charge.billingPeriod | period }}</h3>
+              <p class="text-xs text-muted mt-1">{{ contractMap().get(charge.contractId)?.unitCode ?? 'Contrato ' + charge.contractId.slice(0, 8) }}</p>
+            </div><rf-status [value]="charge.status" />
+          </div>
+          <p class="text-2xl font-extrabold tracking-tight">{{ charge.totalAmount | mxn }}</p>
+          <p class="text-xs text-muted">Vence el {{ charge.dueDate | localDate }}
+            @if (charge.lateFeeAmount > 0) { · Mora {{ charge.lateFeeAmount | mxn }} }
+          </p>
+          @if (charge.rejectionReason) { <p class="form-alert">{{ charge.rejectionReason }}</p> }
+          <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3 mt-auto">
+            @if (charge.status === 'Paid') {
+              <button class="btn btn-secondary" type="button" [disabled]="downloading()" (click)="getPdf(charge.id)"><rf-icon name="ArrowDownToLine" [size]="16" />Recibo PDF</button>
+              <button class="btn btn-text" type="button" (click)="invoiceFor.set(charge.id)">Estatus de factura</button>
+            } @else if (charge.status === 'UnderReview') {
+              <p class="text-xs text-muted font-bold">Tu comprobante está en revisión.</p>
+            } @else {
+              <button class="btn btn-primary w-full sm:w-auto" type="button" (click)="startUpload(charge)"><rf-icon name="Upload" [size]="17" />Subir comprobante</button>
+            }
+          </div>
+        </article>
+      }
+    </div>
+  } @else { <div class="panel"><rf-state title="Sin cargos en este periodo" /></div> }
+</section>
+@if (uploadFor(); as charge) {
+  <rf-modal title="Subir comprobante" [description]="(charge.billingPeriod | period) + ' · ' + (charge.totalAmount | mxn)" [busy]="uploading()" (closed)="uploadFor.set(null)">
+    <label class="field">
+      Archivo de transferencia
+      <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+        #selection [disabled]="uploading()" (change)="selectFile(selection)" />
+      <span class="hint">PDF, JPG o PNG de hasta 5 MB.</span>
+    </label>
+    @if (fileError()) { <p class="form-alert mt-2" role="alert">{{ fileError() }}</p> }
+    @if (uploading()) {
+      <div class="mt-3 text-xs font-bold text-muted" aria-live="polite">
+        {{ progress() === null ? 'Enviando comprobante…' : progress() === 100 ? 'Validando archivo…' : 'Subiendo ' + progress() + '%' }}
+        <progress class="block w-full mt-2 accent-leaf" max="100" [attr.value]="progress()" aria-label="Progreso de subida"></progress>
+      </div>
+    }
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="uploading()" (click)="uploadFor.set(null)">Cancelar</button>
+      <button class="btn btn-primary" type="button" [disabled]="!file() || uploading()" (click)="submit(charge)">Enviar comprobante</button>
+    </div>
+  </rf-modal>
+}
+@if (invoiceFor(); as chargeId) { <rf-invoice-panel [chargeId]="chargeId" (closed)="invoiceFor.set(null)" /> }
+

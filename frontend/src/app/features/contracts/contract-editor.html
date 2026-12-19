@@ -1,0 +1,56 @@
+@let current = contract();
+<rf-modal [title]="current ? 'Modificar condiciones' : 'Nuevo contrato'"
+  [description]="current ? current.leaseTenantName + ' · ' + current.unitCode : 'Vincula la unidad y define sus condiciones de renta.'"
+  [wide]="!current" [busy]="busy()" (closed)="closed.emit()">
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="field-grid">
+      @if (!current) {
+        <label class="field">Propiedad
+          <select formControlName="propertyId" (change)="form.controls.unitId.setValue('')" required>
+            <option value="">Selecciona una propiedad</option>
+            @if (properties.hasValue()) {
+              @for (property of properties.value(); track property.id) {
+                @if (property.isActive) { <option [value]="property.id">{{ property.name }}</option> }
+              }
+            }
+          </select>
+          @if (properties.error()) { <button type="button" class="btn btn-text" (click)="properties.reload()">Reintentar propiedades</button> }
+        </label>
+        <label class="field">Unidad disponible
+          <select formControlName="unitId" #unit (change)="useUnit(unit.value)" required>
+            <option value="">{{ units.isLoading() ? 'Cargando unidades…' : 'Selecciona una unidad' }}</option>
+            @for (option of available(); track option.id) { <option [value]="option.id">{{ option.code }} · Piso {{ option.floor }}</option> }
+          </select>
+          @if (units.error()) { <button type="button" class="btn btn-text" (click)="units.reload()">Reintentar unidades</button> }
+        </label>
+        <label class="field span-2">Arrendatario
+          <select formControlName="leaseTenantId" required>
+            <option value="">Selecciona un arrendatario</option>
+            @if (tenants.hasValue()) {
+              @for (tenant of tenants.value(); track tenant.id) { <option [value]="tenant.id">{{ tenant.businessName }}</option> }
+            }
+          </select>
+          @if (tenants.error()) { <button type="button" class="btn btn-text" (click)="tenants.reload()">Reintentar arrendatarios</button> }
+        </label>
+        <label class="field">Inicio<input type="date" formControlName="startDate" required /></label>
+        <label class="field">Fin<input type="date" formControlName="endDate" [min]="today" required /></label>
+      }
+      <label class="field">Renta mensual (MXN)<input type="number" formControlName="monthlyRent" min="0.01" step="0.01" required /></label>
+      <label class="field">Mantenimiento (MXN)<input type="number" formControlName="maintenanceFee" min="0" step="0.01" required /></label>
+      <label class="field">Día límite de pago<input type="number" formControlName="paymentDueDay" min="1" max="28" step="1" required /></label>
+      <label class="field">Depósito en garantía (MXN)<input type="number" formControlName="securityDeposit" min="0" step="0.01" required /></label>
+      <label class="field">Regla de mora
+        <select formControlName="lateFeeType"><option value="Fixed">Monto fijo</option><option value="Percentage">Porcentaje de renta</option></select>
+      </label>
+      <label class="field">{{ form.controls.lateFeeType.value === 'Fixed' ? 'Mora (MXN)' : 'Mora (%)' }}
+        <input type="number" formControlName="lateFeeValue" min="0" step="0.01" required />
+      </label>
+    </div>
+    @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="closed.emit()">Cancelar</button>
+      <button class="btn btn-primary" type="submit" [disabled]="busy()">{{ busy() ? 'Guardando…' : current ? 'Guardar condiciones' : 'Crear contrato' }}</button>
+    </div>
+  </form>
+</rf-modal>
+

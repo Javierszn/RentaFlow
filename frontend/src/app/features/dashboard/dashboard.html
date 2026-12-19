@@ -1,0 +1,83 @@
+<header class="page-head">
+  <div><h1>Resumen ejecutivo</h1><p>Consulta la cobranza y la ocupación de tu portafolio.</p></div>
+  <div class="head-date"><rf-icon name="CalendarDays" [size]="17" />{{ today | localDate }}</div>
+</header>
+<div class="panel filters">
+  <label class="field">Periodo
+    <input type="month" [value]="month()" #period (change)="setMonth(period.value)" />
+  </label>
+  <label class="field">Propiedad
+    <select [value]="propertyId()" #property (change)="propertyId.set(property.value)">
+      <option value="">Todas las propiedades</option>
+      @if (properties.hasValue()) {
+        @for (item of properties.value(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+      }
+    </select>
+  </label>
+  @if (properties.error()) {
+    <button type="button" class="btn btn-text" (click)="properties.reload()">Reintentar propiedades</button>
+  }
+  <div class="filter-actions">
+    <button class="btn btn-secondary" type="button" [disabled]="exporting()" (click)="exportCut()" title="Corte de toda la organización">
+      <rf-icon name="ArrowDownToLine" [size]="16" />Exportar corte CSV
+    </button>
+    @if (isAdmin()) {
+      <button class="btn btn-primary" type="button" (click)="showCycle.set(true)"><rf-icon name="Plus" [size]="17" />Generar cargos del mes</button>
+    }
+  </div>
+</div>
+@if (summary.hasValue()) {
+  @let totals = summary.value();
+  <div class="kpi-grid">
+    <rf-kpi label="Ingreso esperado del mes" [value]="totals.expectedMonthlyIncome | mxn" note="Renta y mantenimiento" icon="Wallet" />
+    <rf-kpi label="Total cobrado" [value]="totals.collectedAmount | mxn" note="Pagos aprobados" icon="Banknote" tone="mint" />
+    <rf-kpi label="Cartera vencida" [value]="totals.overdueBalance | mxn" note="Saldo impago fuera de plazo" icon="Clock3" tone="amber" />
+    <rf-kpi label="Ocupación" [value]="(totals.occupancyRate | number:'1.0-2':'en-US') + '%'" note="Sobre unidades rentables" icon="Building2" tone="blue" />
+  </div>
+  <div class="dashboard-panels">
+    <section class="panel min-w-0" aria-labelledby="collection">
+      <header class="panel-head"><div><h2 id="collection">Histórico de cobranza</h2><p>Últimos seis periodos · MXN</p></div></header>
+      <rf-collection-chart [series]="totals.collectionSeries" />
+    </section>
+    <section class="panel min-w-0" aria-labelledby="expiry">
+      <header class="panel-head">
+        <div><h2 id="expiry">Contratos próximos a vencer</h2>
+          <p>{{ horizon() === 30 ? totals.expiringContractsCount : totals.expiringContractsIn60Days }} en los próximos {{ horizon() }} días</p>
+        </div>
+        <div class="segmented" aria-label="Horizonte de vencimiento">
+          <button type="button" [attr.aria-pressed]="horizon() === 30" (click)="horizon.set(30)">30 días</button>
+          <button type="button" [attr.aria-pressed]="horizon() === 60" (click)="horizon.set(60)">60 días</button>
+        </div>
+      </header>
+      @if (contracts.error()) {
+        <rf-state kind="error" title="No se pudieron cargar los contratos" (retry)="contracts.reload()" />
+      } @else if (contracts.isLoading()) {
+        <rf-state kind="loading" title="Cargando contratos…" />
+      } @else if (expiring().length) {
+        <ul class="expiring-list">
+          @for (contract of expiring(); track contract.id) {
+            <li>
+              <span class="expiring-icon"><rf-icon name="FileClock" [size]="17" /></span>
+              <div class="min-w-0 grow"><strong class="block truncate" [title]="contract.leaseTenantName">{{ contract.leaseTenantName }}</strong>
+                <small class="block">{{ contract.unitCode }} · {{ contract.endDate | localDate }}</small></div>
+              <span class="expiring-days">{{ contract.days === 0 ? 'Hoy' : contract.days + ' días' }}</span>
+            </li>
+          }
+        </ul>
+        <div class="px-4 pb-3"><a class="btn btn-text" routerLink="/contracts">Ver contratos <rf-icon name="ArrowRight" [size]="16" /></a></div>
+      } @else {
+        <rf-state title="Sin vencimientos próximos" detail="No hay contratos por vencer en este horizonte." />
+      }
+    </section>
+  </div>
+} @else {
+  <div class="panel">
+    @if (summary.error()) { <rf-state kind="error" title="No se pudo cargar el resumen" (retry)="summary.reload()" /> }
+    @else { <rf-state kind="loading" title="Cargando indicadores…" /> }
+  </div>
+}
+@if (showCycle()) {
+  <rf-confirm title="Generar cargos del mes" message="Se crearán los cargos que falten del mes actual y se actualizarán los vencidos de la organización." action="Ejecutar ciclo"
+    [busy]="running()" (closed)="showCycle.set(false)" (confirmed)="runCycle()" />
+}
+

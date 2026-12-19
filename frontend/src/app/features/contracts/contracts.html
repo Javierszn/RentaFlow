@@ -1,0 +1,49 @@
+<header class="page-head">
+  <div><h1>Contratos</h1><p>Consulta la vigencia y las condiciones de tus arrendamientos.</p></div>
+  @if (admin()) { <button class="btn btn-primary" type="button" (click)="editor.set('new')"><rf-icon name="Plus" [size]="17" />Nuevo contrato</button> }
+</header>
+<section class="panel">
+  <header class="panel-head"><div><h2>Contratos de arrendamiento</h2><p>{{ filtered().length }} {{ filtered().length === 1 ? 'contrato' : 'contratos' }}</p></div>
+    <label class="field">Estatus
+      <select #state [value]="status()" (change)="status.set(state.value); page.set(1)">
+        <option value="">Todos los estatus</option>
+        @for (option of options; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
+      </select>
+    </label>
+  </header>
+  @if (contracts.error()) { <rf-state kind="error" title="No se pudieron cargar los contratos" (retry)="contracts.reload()" /> }
+  @else if (contracts.isLoading()) { <rf-state kind="loading" title="Cargando contratos…" /> }
+  @else if (visible().length) {
+    <div class="table-scroll"><table class="data">
+      <thead><tr><th>Arrendatario</th><th>Unidad / Propiedad</th><th>Inicio</th><th>Fin</th><th>Renta mensual</th><th>Estatus</th>@if (admin()) { <th>Acciones</th> }</tr></thead>
+      <tbody>
+        @for (row of visible(); track row.id) {
+          <tr><td><strong>{{ row.leaseTenantName }}</strong></td><td><strong>{{ row.unitCode }}</strong><small>{{ row.propertyName }}</small></td>
+            <td class="whitespace-nowrap">{{ row.startDate | localDate }}</td><td class="whitespace-nowrap">{{ (row.terminatedOn ?? row.endDate) | localDate }}</td>
+            <td class="whitespace-nowrap">{{ row.terms.monthlyRent | mxn }}</td><td><rf-status [value]="row.status" /></td>
+            @if (admin()) {
+              <td>
+                @if (row.status === 'Active' || row.status === 'ExpiringSoon') {
+                  <div class="flex flex-wrap gap-1.5 min-w-[145px]">
+                    <button class="btn btn-secondary" type="button" (click)="editor.set(row)">Modificar condiciones</button>
+                    <button class="btn btn-danger" type="button" (click)="confirmEnding(row)">Terminar contrato</button>
+                  </div>
+                }
+              </td>
+            }
+          </tr>
+        }
+      </tbody>
+    </table></div>
+    @if (filtered().length > pageSize) { <rf-pager [page]="page()" [hasNext]="page() * pageSize < filtered().length" (changed)="page.set($event)" /> }
+  } @else { <rf-state title="No hay contratos con este estatus" /> }
+</section>
+@if (editor(); as selected) {
+  <rf-contract-editor [contract]="selected === 'new' ? undefined : selected" (closed)="editor.set(null)" (saved)="saved()" />
+}
+@if (ending(); as selected) {
+  <rf-confirm title="Terminar contrato" action="Confirmar terminación"
+    [message]="'El contrato de ' + selected.leaseTenantName + ' para la unidad ' + selected.unitCode + ' terminará hoy y se liberará la unidad.'"
+    [busy]="endingBusy()" [error]="endingError()" [destructive]="true" (closed)="ending.set(null)" (confirmed)="terminate()" />
+}
+

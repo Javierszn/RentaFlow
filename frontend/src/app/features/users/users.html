@@ -1,0 +1,72 @@
+<header class="page-head">
+  <div><h1>Usuarios</h1><p>Administra las cuentas de tu organización.</p></div>
+  <button class="btn btn-primary" type="button" (click)="open()"><rf-icon name="Plus" [size]="17" />Nuevo usuario</button>
+</header>
+<section class="panel">
+  <header class="panel-head">
+    <div><h2>Cuentas de la organización</h2>
+      <p>Vincula las cuentas de arrendatarios desde Inmuebles → Arrendatarios.</p>
+    </div>
+  </header>
+  @if (users.error()) { <rf-state kind="error" title="No se pudieron cargar los usuarios" (retry)="users.reload()" /> }
+  @else if (users.isLoading()) { <rf-state kind="loading" title="Cargando usuarios…" /> }
+  @else if (visible().length) {
+    <div class="table-scroll"><table class="data">
+      <thead><tr><th>Nombre</th><th>Correo electrónico</th><th>Rol</th><th>Estado</th></tr></thead>
+      <tbody>
+        @for (user of visible(); track user.id) {
+          <tr>
+            <td><strong>{{ user.fullName }}</strong></td>
+            <td>{{ user.email }}</td>
+            <td><rf-status [value]="user.role" /></td>
+            <td>{{ user.isActive ? 'Activa' : 'Inactiva' }}</td>
+          </tr>
+        }
+      </tbody>
+    </table></div>
+    @if (rows().length > pageSize) {
+      <rf-pager [page]="page()" [hasNext]="page() * pageSize < rows().length" (changed)="page.set($event)" />
+    }
+  } @else { <rf-state title="No hay cuentas que mostrar" /> }
+</section>
+@if (editing()) {
+  <rf-modal title="Nuevo usuario" [busy]="busy()" (closed)="close()">
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+      <div class="field-grid">
+        <label class="field span-2">Nombre completo
+          <input formControlName="fullName" maxlength="150" autocomplete="name" required
+            [attr.aria-invalid]="form.controls.fullName.touched && form.controls.fullName.invalid" />
+          @if (form.controls.fullName.touched && form.controls.fullName.invalid) {
+            <span class="field-error">Ingresa un nombre de hasta 150 caracteres.</span>
+          }
+        </label>
+        <label class="field span-2">Correo electrónico
+          <input type="email" formControlName="email" maxlength="254" autocomplete="off" required
+            [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid" />
+          @if (form.controls.email.touched && form.controls.email.invalid) {
+            <span class="field-error">Ingresa un correo electrónico válido.</span>
+          }
+        </label>
+        <label class="field">Rol
+          <select formControlName="role">
+            @for (role of roles; track role) { <option [value]="role">{{ statusLabel(role) }}</option> }
+          </select>
+        </label>
+        <label class="field">Contraseña
+          <input type="password" formControlName="password" autocomplete="new-password" required
+            aria-describedby="user-password-requirements"
+            [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid" />
+          <span id="user-password-requirements"
+            [class]="form.controls.password.touched && form.controls.password.invalid ? 'field-error' : 'hint'">
+            Mínimo 12 caracteres y máximo 72 bytes UTF-8.
+          </span>
+        </label>
+      </div>
+      @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="close()">Cancelar</button>
+        <button class="btn btn-primary" type="submit" [disabled]="busy()">{{ busy() ? 'Creando…' : 'Crear usuario' }}</button>
+      </div>
+    </form>
+  </rf-modal>
+}

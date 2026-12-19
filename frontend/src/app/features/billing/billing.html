@@ -1,0 +1,62 @@
+<header class="page-head">
+  <div><h1>Cobranza</h1><p>Revisa comprobantes, aprueba pagos y emite recibos por periodo.</p></div>
+</header>
+<div class="panel filters">
+  <label class="field">Periodo<input type="month" [value]="month()" #period (change)="setMonth(period.value)" /></label>
+  <label class="field">Estatus<select #state [value]="status()" (change)="status.set(state.value); page.set(1)">
+    <option value="">Todos los estatus</option>@for (option of options; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
+  </select></label>
+</div>
+<section class="panel">
+  <header class="panel-head"><div><h2>Cargos del periodo</h2><p>{{ month() | period }} · {{ filtered().length }} cargos</p></div>
+    @if (contracts.error()) { <button type="button" class="btn btn-text" (click)="contracts.reload()">Reintentar datos del contrato</button> }
+  </header>
+  @if (charges.error()) { <rf-state kind="error" title="No se pudieron cargar los cargos" (retry)="charges.reload()" /> }
+  @else if (charges.isLoading()) { <rf-state kind="loading" title="Cargando cargos…" /> }
+  @else if (visible().length) {
+    <div class="table-scroll"><table class="data">
+      <thead><tr><th>Arrendatario / Unidad</th><th>Vencimiento</th><th>Importe</th><th>Estatus</th><th>Acciones</th></tr></thead>
+      <tbody>
+        @for (charge of visible(); track charge.id) {
+          @let contract = contractMap().get(charge.contractId);
+          <tr>
+            <td><strong>{{ contract?.leaseTenantName ?? 'Contrato ' + charge.contractId.slice(0, 8) }}</strong>
+              @if (contract) { <small>{{ contract.unitCode }} · {{ contract.propertyName }}</small> }</td>
+            <td class="whitespace-nowrap">{{ charge.dueDate | localDate }}</td>
+            <td class="whitespace-nowrap"><strong>{{ charge.totalAmount | mxn }}</strong>
+              @if (charge.lateFeeAmount > 0) { <small>Mora {{ charge.lateFeeAmount | mxn }}</small> }</td>
+            <td><rf-status [value]="charge.status" /></td>
+            <td>
+              <div class="flex flex-wrap gap-1 min-w-[210px]">
+                @if (charge.receiptUploadedAt) {
+                  <button type="button" class="btn btn-secondary" (click)="review.set(charge)"><rf-icon name="Eye" [size]="15" />{{ charge.status === 'UnderReview' ? 'Revisar' : 'Comprobante' }}</button>
+                }
+                @if (charge.status === 'Paid') {
+                  <button type="button" class="btn btn-text" [disabled]="!!pending()" (click)="perform(charge.id, 'pdf')"><rf-icon name="ArrowDownToLine" [size]="15" />Descargar recibo PDF</button>
+                  <button type="button" class="btn btn-text" [disabled]="!!pending()" (click)="perform(charge.id, 'invoice')">Timbrar CFDI (simulado)</button>
+                } @else {
+                  <button type="button" class="btn btn-text" [disabled]="!!pending()" (click)="perform(charge.id, 'whatsapp')"><rf-icon name="MessageCircle" [size]="15" />Recordatorio WhatsApp</button>
+                }
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table></div>
+    @if (filtered().length > pageSize) { <rf-pager [page]="page()" [hasNext]="page() * pageSize < filtered().length" (changed)="page.set($event)" /> }
+  } @else { <rf-state title="No hay cargos para este periodo y estatus" /> }
+</section>
+@if (review(); as charge) {
+  <rf-receipt-review [charge]="charge" [title]="contractMap().get(charge.contractId)?.leaseTenantName ?? 'Cargo del periodo'"
+    (closed)="review.set(null)" (changed)="refresh($event)" />
+}
+@if (invoice(); as stamped) { <rf-invoice-panel [chargeId]="stamped.rentChargeId" [stamped]="stamped" (closed)="invoice.set(null)" /> }
+@if (reminder(); as link) {
+  <rf-modal title="Recordatorio de pago" (closed)="reminder.set(null)">
+    <p class="text-sm text-muted">El mensaje incluye el arrendatario, la unidad, el periodo y el saldo del cargo.</p>
+    <div class="dialog-actions">
+      <a class="btn btn-primary" [href]="link" target="_blank" rel="noopener noreferrer" (click)="reminder.set(null)"><rf-icon name="MessageCircle" [size]="17" />Abrir WhatsApp</a>
+    </div>
+  </rf-modal>
+}
+

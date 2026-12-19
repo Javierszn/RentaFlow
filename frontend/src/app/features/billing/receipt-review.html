@@ -1,0 +1,44 @@
+<rf-modal title="Revisión de comprobante" [description]="title()" [wide]="true" [busy]="busy()" (closed)="closed.emit()">
+  <div class="flex items-center justify-between gap-3 mb-3">
+    <div><p class="text-sm font-extrabold">{{ charge().totalAmount | mxn }}</p><p class="text-xs text-muted">{{ charge().billingPeriod | period }}</p></div>
+    @if (file()) { <button type="button" class="btn btn-secondary" (click)="downloadFile()"><rf-icon name="ArrowDownToLine" [size]="16" />Descargar comprobante</button> }
+  </div>
+  @if (failure()) {
+    <rf-state kind="error" title="No se pudo abrir el comprobante" (retry)="load()" />
+  } @else if (loading()) {
+    <rf-state kind="loading" title="Abriendo comprobante…" />
+  }
+  @if (previewFailed()) {
+    <p class="dialog-inline-info mb-2">La vista previa no está disponible. Descarga el comprobante para revisarlo.</p>
+  }
+  <div class="preview" [hidden]="loading() || previewFailed() || !format()">
+    @if (format() === 'image') { <img [src]="imageUrl()" alt="Comprobante de transferencia" (error)="previewFailed.set(true)" /> }
+    <canvas #canvas class="block max-w-full max-h-[47vh] mx-auto bg-white object-contain" [hidden]="format() !== 'pdf'" aria-label="Página del comprobante PDF"></canvas>
+  </div>
+  @if (format() === 'pdf' && !loading() && !previewFailed() && pages() > 1) {
+    <div class="flex items-center justify-center gap-2 mt-2 text-xs font-bold">
+      <button type="button" class="icon-button" aria-label="Página anterior del PDF" [disabled]="page() === 1 || rendering()" (click)="render(page() - 1)"><rf-icon name="ChevronLeft" [size]="17" /></button>
+      {{ page() }} / {{ pages() }}
+      <button type="button" class="icon-button" aria-label="Página siguiente del PDF" [disabled]="page() === pages() || rendering()" (click)="render(page() + 1)"><rf-icon name="ChevronRight" [size]="17" /></button>
+    </div>
+  }
+  @if (note()) { <p class="form-alert mt-3" role="alert">{{ note() }}</p> }
+  @if (charge().status === 'UnderReview' && !conflict()) {
+    @if (action() === 'reject') {
+      <label class="field mt-4">Motivo de rechazo<textarea [formControl]="reason" rows="3" maxlength="500" placeholder="Indica qué debe corregir el arrendatario"></textarea></label>
+    }
+    @if (action() === 'approve') { <p class="dialog-inline-info mt-3">Confirma que el abono coincide con el importe del cargo.</p> }
+    <div class="dialog-actions">
+      @if (action()) {
+        <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="action.set(null); note.set('')">Volver</button>
+        <button [class]="action() === 'approve' ? 'btn btn-primary' : 'btn btn-danger'" type="button" [disabled]="busy()" (click)="review()">
+          {{ busy() ? 'Guardando…' : action() === 'approve' ? 'Confirmar aprobación' : 'Confirmar rechazo' }}
+        </button>
+      } @else {
+        <button class="btn btn-danger" type="button" [disabled]="!file() || loading()" (click)="action.set('reject')">Rechazar con motivo</button>
+        <button class="btn btn-primary" type="button" [disabled]="!file() || loading()" (click)="action.set('approve')"><rf-icon name="Check" [size]="17" />Aprobar pago</button>
+      }
+    </div>
+  }
+</rf-modal>
+

@@ -1,0 +1,58 @@
+<rf-modal [title]="title()" [busy]="busy()" (closed)="closed.emit()">
+  <form (submit)="$event.preventDefault(); submit()" novalidate>
+    @let target = edit();
+    @switch (target.kind) {
+      @case ('property') {
+        <div class="field-grid" [formGroup]="property">
+          <label class="field span-2">Nombre<input formControlName="name" maxlength="150" required /></label>
+          <label class="field span-2">Dirección<input formControlName="address" maxlength="300" required /></label>
+          <label class="field">Ciudad<input formControlName="city" maxlength="120" required /></label>
+          <label class="field">Total de pisos<input type="number" formControlName="totalFloors" min="1" max="300" step="1" required /></label>
+          <label class="field !flex items-center gap-2 span-2"><input type="checkbox" formControlName="isActive" /> Propiedad activa</label>
+        </div>
+      }
+      @case ('unit') {
+        <p class="mb-3 text-sm text-muted">{{ target.property.name }}</p>
+        <div class="field-grid" [formGroup]="unit">
+          <label class="field">Código<input formControlName="code" maxlength="40" required /></label>
+          <label class="field">Piso<input type="number" formControlName="floor" min="-20" [max]="target.property.totalFloors" step="1" required /></label>
+          <label class="field">Superficie (m²)<input type="number" formControlName="areaSqm" min="0.01" step="0.01" required /></label>
+          <label class="field">Renta mensual base (MXN)<input type="number" formControlName="baseMonthlyRent" min="0" step="0.01" required /></label>
+          <label class="field">Mantenimiento mensual (MXN)<input type="number" formControlName="defaultMaintenanceFee" min="0" step="0.01" required /></label>
+          @if (target.unit?.status !== 'Occupied') {
+            <label class="field !flex items-center gap-2 span-2"><input type="checkbox" formControlName="maintenance" /> Unidad en mantenimiento</label>
+          }
+        </div>
+      }
+      @case ('tenant') {
+        <div class="field-grid" [formGroup]="tenant">
+          <label class="field span-2">Razón social<input formControlName="businessName" maxlength="200" required /></label>
+          <label class="field">RFC<input class="uppercase" formControlName="rfc" maxlength="13" required
+            #rfc (input)="tenant.controls.rfc.setValue(rfc.value.toUpperCase())" /></label>
+          <label class="field">Régimen fiscal<input formControlName="taxRegime" maxlength="3" inputmode="numeric" placeholder="601" required /></label>
+          <label class="field">Uso de CFDI<input class="uppercase" formControlName="cfdiUse" maxlength="3" placeholder="G03" required
+            #cfdi (input)="tenant.controls.cfdiUse.setValue(cfdi.value.toUpperCase())" /></label>
+          <label class="field">Nombre del contacto<input formControlName="contactName" maxlength="150" required /></label>
+          <label class="field">Correo electrónico<input type="email" formControlName="email" maxlength="254" required /></label>
+          <label class="field">WhatsApp<input type="tel" formControlName="whatsAppPhone" maxlength="13" placeholder="4441234567" required /></label>
+          <label class="field span-2">Cuenta del portal
+            <select formControlName="userId">
+              <option value="">Sin cuenta vinculada</option>
+              @if (missingLinkedUser()) {
+                <option [value]="target.tenant?.userId">Cuenta actual</option>
+              }
+              @for (user of tenantUsers(); track user.id) { <option [value]="user.id">{{ user.fullName }} · {{ user.email }}</option> }
+            </select>
+            @if (users.error()) { <button class="btn btn-text justify-self-start" type="button" (click)="users.reload()">Reintentar cuentas</button> }
+          </label>
+        </div>
+      }
+    }
+    @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="closed.emit()">Cancelar</button>
+      <button class="btn btn-primary" type="submit" [disabled]="busy()">{{ busy() ? 'Guardando…' : 'Guardar' }}</button>
+    </div>
+  </form>
+</rf-modal>
+
