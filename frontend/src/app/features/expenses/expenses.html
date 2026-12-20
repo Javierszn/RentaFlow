@@ -1,0 +1,83 @@
+<header class="page-head">
+  <div><h1>Gastos</h1><p>Registra y consulta los egresos de la organización.</p></div>
+  <button type="button" class="btn btn-primary" (click)="add()"><rf-icon name="Plus" [size]="17" />Registrar gasto</button>
+</header>
+<section class="panel filters" aria-label="Filtros de gastos">
+  <label class="field">Desde<input type="date" #start [value]="from()" (change)="from.set(start.value); page.set(1)" /></label>
+  <label class="field">Hasta<input type="date" #end [value]="to()" (change)="to.set(end.value); page.set(1)" /></label>
+  <label class="field">Propiedad
+    <select #property [value]="propertyId()" (change)="propertyId.set(property.value); page.set(1)">
+      <option value="">Todas las propiedades</option>
+      @if (properties.hasValue()) { @for (item of properties.value(); track item.id) { <option [value]="item.id">{{ item.name }}</option> } }
+    </select>
+  </label>
+  <label class="field">Categoría
+    <select #categoryInput [value]="category() ?? ''" (change)="setCategory(categoryInput.value)">
+      <option value="">Todas las categorías</option>
+      @for (item of categories; track item) { <option [value]="item">{{ item }}</option> }
+    </select>
+  </label>
+  @if (properties.error()) { <button type="button" class="btn btn-text" (click)="properties.reload()">Reintentar propiedades</button> }
+</section>
+@if (invalidRange()) {
+  <p class="form-alert" role="alert">La fecha final debe ser igual o posterior a la inicial.</p>
+} @else {
+  <section class="panel">
+    <header class="panel-head"><div><h2>Gastos registrados</h2>
+      @if (expenses.hasValue()) { <p>{{ rows().length }} gastos · {{ total() | mxn }}</p> }
+    </div></header>
+    @if (expenses.error()) { <rf-state kind="error" title="No se pudieron cargar los gastos" (retry)="expenses.reload()" /> }
+    @else if (expenses.isLoading()) { <rf-state kind="loading" title="Cargando gastos…" /> }
+    @else if (visible().length) {
+      <div class="table-scroll"><table class="data">
+        <thead><tr><th>Fecha</th><th>Categoría y concepto</th><th>Propiedad</th><th>Importe</th>
+          @if (auth.role() === 'Admin') { <th>Acciones</th> }</tr></thead>
+        <tbody>
+          @for (item of visible(); track item.id) {
+            <tr>
+              <td class="whitespace-nowrap">{{ item.expenseDate | localDate }}</td>
+              <td><strong>{{ item.description }}</strong><small>{{ item.category }}@if (item.reference) { · {{ item.reference }} }</small></td>
+              <td>{{ item.propertyName ?? 'Organización' }}</td>
+              <td class="whitespace-nowrap">{{ item.amount | mxn }}</td>
+              @if (auth.role() === 'Admin') {
+                <td><button type="button" class="btn btn-text" (click)="error.set(''); removing.set(item)">Eliminar</button></td>
+              }
+            </tr>
+          }
+        </tbody>
+      </table></div>
+      @if (rows().length > size) { <rf-pager [page]="page()" [hasNext]="page() * size < rows().length" (changed)="page.set($event)" /> }
+    } @else { <rf-state title="No hay gastos para estos filtros" /> }
+  </section>
+}
+@if (adding()) {
+  <rf-modal title="Registrar gasto" [busy]="busy()" (closed)="adding.set(false)">
+    <form [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="field">Categoría<select formControlName="category">
+          @for (item of categories; track item) { <option [value]="item">{{ item }}</option> }
+        </select></label>
+        <label class="field">Propiedad<select formControlName="propertyId">
+          <option value="">Sin propiedad asignada</option>
+          @if (properties.hasValue()) { @for (item of properties.value(); track item.id) { <option [value]="item.id">{{ item.name }}</option> } }
+        </select></label>
+        <label class="field">Fecha<input type="date" formControlName="expenseDate" /></label>
+        <label class="field">Importe (MXN)<input type="number" formControlName="amount" min="0.01" [max]="maxAmount" step="0.01" /></label>
+        <label class="field col-span-full">Descripción<input formControlName="description" maxlength="250" /></label>
+        <label class="field col-span-full">Referencia opcional<input formControlName="reference" maxlength="100" /></label>
+      </div>
+      @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+      <div class="dialog-actions">
+        <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="adding.set(false)">Cancelar</button>
+        <button class="btn btn-primary" type="submit" [disabled]="busy()">
+          @if (busy()) { <rf-icon name="LoaderCircle" class="animate-spin" [size]="16" /> }Guardar gasto
+        </button>
+      </div>
+    </form>
+  </rf-modal>
+}
+@if (removing(); as item) {
+  <rf-confirm title="Eliminar gasto" [message]="'Se eliminará el gasto «' + item.description + '» del corte y quedará registrado en auditoría.'"
+    action="Eliminar gasto" [busy]="busy()" [error]="error()" [destructive]="true" (closed)="removing.set(null)" (confirmed)="remove(item)" />
+}
+

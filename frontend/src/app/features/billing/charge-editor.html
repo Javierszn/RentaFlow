@@ -1,0 +1,36 @@
+<rf-modal [title]="charge() ? 'Aplicar mora manual' : 'Cargo extraordinario'" [busy]="busy()" (closed)="closed.emit()">
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="grid gap-3 sm:grid-cols-2">
+      @if (charge(); as item) {
+        <p class="dialog-inline-info col-span-full">{{ item.concept }} · Saldo vencido {{ item.balanceRemaining | mxn }}</p>
+      } @else {
+        <label class="field col-span-full">Contrato
+          <select formControlName="contractId">
+            <option value="">Selecciona un contrato</option>
+            @for (item of contracts(); track item.id) {
+              <option [value]="item.id">{{ item.leaseTenantName }} · {{ item.unitCode }} · {{ item.propertyName }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">Periodo<input type="month" formControlName="billingPeriod" /></label>
+        <label class="field">Vencimiento<input type="date" formControlName="dueDate" /></label>
+        <label class="field">Concepto<input formControlName="concept" list="extraordinary-concepts" maxlength="120" />
+          <datalist id="extraordinary-concepts">
+            <option value="Agua"></option><option value="Energía eléctrica"></option><option value="Multa"></option>
+            <option value="Reparación"></option><option value="Otro"></option>
+          </datalist>
+        </label>
+        <label class="field col-span-full">Descripción opcional<textarea rows="2" formControlName="description" maxlength="400"></textarea></label>
+      }
+      <label class="field">Importe (MXN)<input type="number" min="0.01" [max]="maxAmount" step="0.01" [formControl]="amount" /></label>
+    </div>
+    @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="closed.emit()">Cancelar</button>
+      <button type="submit" class="btn btn-primary" [disabled]="busy()">
+        @if (busy()) { <rf-icon name="LoaderCircle" class="animate-spin" [size]="16" /> }{{ charge() ? 'Aplicar mora' : 'Crear cargo' }}
+      </button>
+    </div>
+  </form>
+</rf-modal>
+

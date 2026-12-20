@@ -12,7 +12,7 @@ import { AuthService } from './auth.service';
 const login: LoginRequest = { organizationId: 'a9e7a27f-1bdf-4ca9-b283-e3411ad967d7', email: 'x@example.mx', password: 'example' };
 const profile: SessionView = {
   organizationId: login.organizationId, userId: 'c0aa77da-a99c-44c1-98dd-ef7ae7a830a7',
-  organizationName: 'Organización', fullName: 'Persona Demo', role: 'Admin',
+  organizationName: 'Organización', fullName: 'Persona Demo', role: 'Admin', hasAvatar: false, trackExpenses: false,
 };
 const issue = (accessToken: string, refreshToken: string): TokenResponse => ({
   accessToken, refreshToken, expiresIn: 1200, refreshExpiresAt: '2099-01-01T00:00:00Z',

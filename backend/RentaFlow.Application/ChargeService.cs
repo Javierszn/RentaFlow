@@ -7,9 +7,10 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
 {
     public const int MaxReceiptBytes = 5 * 1024 * 1024;
 
-    public async Task<IReadOnlyList<ChargeView>> ListAsync(BillingMonth? month, Guid? contractId, Page page, CancellationToken ct)
+    public async Task<IReadOnlyList<ChargeView>> ListAsync(BillingMonth? month, Guid? contractId, ChargeFilter filter,
+        Page page, CancellationToken ct)
     {
-        var charges = queries.Charges();
+        var charges = filter.Apply(data, queries.Charges());
         if (month is { } period)
             charges = charges.Where(x => x.BillingPeriod == period.FirstDay);
         if (contractId is { } contract)
@@ -24,6 +25,30 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
         return charge is null ? Error.NotFound("el cargo") : ChargeView.From(charge);
     }
 
+    public async Task<Result<ChargeView>> CreateExtraordinaryAsync(ExtraordinaryChargeRequest input, CancellationToken ct)
+    {
+        if (!BillingMonth.TryParse(input.BillingPeriod, out var period))
+            return Error.Invalid("billing.month", "Usa el formato YYYY-MM para el periodo.");
+        var contract = await data.FirstAsync(queries.Contracts().Where(x => x.Id == input.ContractId), ct);
+        if (contract is null)
+            return Error.NotFound("el contrato");
+        var charge = RentCharge.Extraordinary(contract, period, input.DueDate, input.Concept, input.Description, input.Amount);
+        if (input.DueDate < clock.Today)
+            charge.ApplyLateFee(0m, clock.Today);
+        data.Add(charge);
+        return await data.TrySaveAsync(ct) ? ChargeView.From(charge) : Error.ConcurrentWrite;
+    }
+
+    public async Task<Result<ChargeView>> ApplyManualLateFeeAsync(Guid id, ManualLateFeeRequest input, CancellationToken ct)
+    {
+        var charge = await FindAsync(id, true, ct);
+        if (charge is null)
+            return Error.NotFound("el cargo");
+        if (charge.ApplyManualLateFee(input.Amount, clock.Today) is { } error)
+            return Error.Conflict(error);
+        return await data.TrySaveAsync(ct) ? ChargeView.From(charge) : Error.ConcurrentWrite;
+    }
+
     public async Task<Result<ChargeView>> SubmitAsync(Guid id, string fileName, long length, Stream source, CancellationToken ct)
     {
         var charge = await FindAsync(id, true, ct);
@@ -32,23 +57,11 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
         if (!charge.CanSubmitReceipt)
             return Error.Conflict("charge.receipt", "El cargo no admite un comprobante en su estado actual.");
 
-        if (length is < 1 or > MaxReceiptBytes)
-            return InvalidReceipt();
-        using var checkedContent = new MemoryStream((int)length);
-        var buffer = new byte[64 * 1024];
-        int read;
-        while ((read = await source.ReadAsync(buffer, ct)) > 0)
-        {
-            if (checkedContent.Length + read > MaxReceiptBytes)
-                return InvalidReceipt();
-            checkedContent.Write(buffer, 0, read);
-        }
-        if (checkedContent.Length != length ||
-            DetectFormat(fileName, checkedContent.GetBuffer().AsSpan(0, (int)length)) is not { } format)
+        using var checkedContent = await UploadContent.ReadAsync(fileName, length, MaxReceiptBytes, allowPdf: true, source, ct);
+        if (checkedContent is null)
             return InvalidReceipt();
 
-        checkedContent.Position = 0;
-        var key = await files.SaveAsync(charge.OrganizationId, checkedContent, format, ct);
+        var key = await files.SaveAsync(charge.OrganizationId, checkedContent.Content, checkedContent.Format, ct);
         var error = charge.SubmitReceipt(key, clock.UtcNow);
         if (error is null && await data.TrySaveAsync(ct))
             return ChargeView.From(charge);
@@ -56,15 +69,50 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
         return error is null ? Error.ConcurrentWrite : Error.Conflict(error);
     }
 
-    public async Task<Result<ChargeView>> ReviewAsync(Guid id, string? rejectionReason, CancellationToken ct)
+    public Task<Result<ChargeView>> ApproveAsync(Guid id, ApprovePaymentRequest input, CancellationToken ct) =>
+        SavePaymentAsync(id, input.Amount, input.Method, input.Reference, null, clock.UtcNow, approval: true, ct);
+
+    public async Task<Result<ChargeView>> RecordPaymentAsync(Guid id, RecordPaymentRequest input, CancellationToken ct)
+    {
+        var today = clock.Today;
+        if (input.PaidOn is { } date && (date > today || date.Year < 1900))
+            return Error.Invalid("payment.date", "La fecha de pago debe ser válida y no puede ser posterior a hoy.");
+        var paidAt = input.PaidOn is { } day && day != today ? BusinessCalendar.StartOfDayUtc(day) : clock.UtcNow;
+        return await SavePaymentAsync(id, input.Amount, input.Method, input.Reference, input.Notes, paidAt, approval: false, ct);
+    }
+
+    private async Task<Result<ChargeView>> SavePaymentAsync(Guid id, decimal? amount, PaymentMethod method,
+        string? reference, string? notes, DateTimeOffset paidAt, bool approval, CancellationToken ct)
+    {
+        if (current.UserId is not { } actor || current.Role is not (UserRole.Admin or UserRole.Accountant))
+            return new Error("auth.forbidden", "El usuario no puede registrar pagos.", ErrorKind.Forbidden);
+        var charge = await FindAsync(id, true, ct);
+        if (charge is null)
+            return Error.NotFound("el cargo");
+
+        var details = new PaymentDetails(amount ?? charge.BalanceRemaining, method, paidAt, reference, notes);
+        var (payment, error) = approval ? charge.ApprovePayment(actor, details) : charge.RecordPayment(actor, details);
+        if (payment is null)
+            return Error.Conflict(error!);
+        data.Add(payment);
+        return await data.TrySaveAsync(ct) ? ChargeView.From(charge) : Error.ConcurrentWrite;
+    }
+
+    public async Task<Result<IReadOnlyList<ChargePaymentView>>> GetPaymentsAsync(Guid id, CancellationToken ct)
+    {
+        if (await FindAsync(id, false, ct) is null)
+            return Error.NotFound("el cargo");
+        return (await PaymentsAsync(id, ct)).Select(ChargePaymentView.From).ToArray();
+    }
+
+    public async Task<Result<ChargeView>> RejectAsync(Guid id, string reason, CancellationToken ct)
     {
         var charge = await FindAsync(id, true, ct);
         if (charge is null)
             return Error.NotFound("el cargo");
         if (current.UserId is not { } reviewer || current.Role is not (UserRole.Admin or UserRole.Accountant))
             return new Error("auth.forbidden", "El usuario no puede revisar pagos.", ErrorKind.Forbidden);
-        var error = rejectionReason is null ? charge.ApprovePayment(reviewer, clock.UtcNow)
-            : charge.RejectPayment(reviewer, rejectionReason);
+        var error = charge.RejectPayment(reviewer, reason);
         if (error is not null)
             return Error.Conflict(error);
         return await data.TrySaveAsync(ct) ? ChargeView.From(charge) : Error.ConcurrentWrite;
@@ -83,15 +131,14 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
         var charge = await FindAsync(id, false, ct);
         if (charge is null)
             return Error.NotFound("el cargo");
-        if (charge.Status != ChargeStatus.Paid)
-            return Error.Conflict("charge.unpaid", "El recibo de pago requiere un cargo pagado.");
+        if (charge.PaidAmount <= 0)
+            return Error.Conflict("charge.unpaid", "El recibo de pago requiere al menos un abono registrado.");
 
         var invoice = await FindInvoiceAsync(charge.Id, ct);
-        if (invoice?.PdfFileKey is { } key)
-            return await OpenAsync(charge.OrganizationId, key, $"recibo-{charge.Id:N}", ct);
-
+        var stamp = invoice is { FiscalUuid: { } uuid, Series: { } series, Folio: { } folio }
+            ? new PacStamp(uuid, series, folio, []) : null;
         var document = await BuildDocumentAsync(charge, ct);
-        return new DocumentDownload(new MemoryStream(pdf.Generate(document)), "application/pdf", $"recibo-{charge.Id:N}.pdf");
+        return new DocumentDownload(new MemoryStream(pdf.Generate(document, stamp)), "application/pdf", $"recibo-{charge.Id:N}.pdf");
     }
 
     public async Task<Result<InvoiceView>> IssueInvoiceAsync(Guid id, CancellationToken ct)
@@ -179,6 +226,10 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
     private Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken ct) =>
         data.FirstAsync(data.Query<Invoice>().Where(x => x.RentChargeId == id), ct);
 
+    private Task<List<ChargePayment>> PaymentsAsync(Guid id, CancellationToken ct) =>
+        data.ListAsync(data.Query<ChargePayment>().Where(x => x.RentChargeId == id)
+            .OrderBy(x => x.PaidAt).ThenBy(x => x.Id), ct);
+
     private async Task<LeaseTenant> FindTenantAsync(RentCharge charge, CancellationToken ct) =>
         await data.FirstAsync(from contract in data.Query<Contract>()
             join tenant in data.Query<LeaseTenant>() on contract.LeaseTenantId equals tenant.Id
@@ -189,7 +240,8 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
     {
         var organization = await data.FirstAsync(data.Query<Organization>(), ct) ??
             throw new InvalidOperationException("El cargo perdió su organización.");
-        return new BillingDocument(organization, await FindTenantAsync(charge, ct), charge, clock.UtcNow);
+        return new BillingDocument(organization, await FindTenantAsync(charge, ct), charge, clock.UtcNow,
+            await PaymentsAsync(charge.Id, ct));
     }
 
     private async Task<Result<DocumentDownload>> OpenAsync(Guid organizationId, string key, string fileName,
@@ -203,17 +255,5 @@ public sealed class ChargeService(IAppData data, LeasingQueries queries, ICurren
     private static Error InvalidReceipt() =>
         Error.Invalid("receipt.format", "Envía un comprobante PDF, JPG o PNG de hasta 5 MB con una firma válida.");
 
-    private static FileFormat? DetectFormat(string fileName, ReadOnlySpan<byte> content)
-    {
-        ReadOnlySpan<byte> png = [137, 80, 78, 71, 13, 10, 26, 10];
-        ReadOnlySpan<byte> jpeg = [255, 216, 255];
-        return Path.GetExtension(fileName).ToLowerInvariant() switch
-        {
-            ".pdf" when content.StartsWith("%PDF-"u8) => FileFormat.Pdf,
-            ".jpg" or ".jpeg" when content.StartsWith(jpeg) => FileFormat.Jpeg,
-            ".png" when content.StartsWith(png) => FileFormat.Png,
-            _ => null
-        };
-    }
 }
 

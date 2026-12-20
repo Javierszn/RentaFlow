@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using FluentValidation;
 using RentaFlow.Domain;
 
@@ -18,6 +19,10 @@ public sealed record ContractRequest(Guid UnitId, Guid LeaseTenantId, DateOnly S
     LeaseTerms? Terms);
 public sealed record ChangeTermsRequest(LeaseTerms? Terms);
 public sealed record RejectPaymentRequest(string Reason);
+public sealed record RecordPaymentRequest(decimal Amount, [property: JsonRequired] PaymentMethod Method, string? Reference = null,
+    string? Notes = null, DateOnly? PaidOn = null);
+public sealed record ApprovePaymentRequest(decimal? Amount = null, PaymentMethod Method = PaymentMethod.Transfer,
+    string? Reference = null);
 
 public sealed class LoginValidator : AbstractValidator<LoginRequest>
 {
@@ -123,5 +128,26 @@ public sealed class ChangeTermsValidator : AbstractValidator<ChangeTermsRequest>
 public sealed class RejectPaymentValidator : AbstractValidator<RejectPaymentRequest>
 {
     public RejectPaymentValidator() => RuleFor(x => x.Reason).NotEmpty().MaximumLength(500);
+}
+
+public sealed class RecordPaymentValidator : AbstractValidator<RecordPaymentRequest>
+{
+    public RecordPaymentValidator()
+    {
+        RuleFor(x => x.Amount).Must(PaymentDetails.IsValidAmount);
+        RuleFor(x => x.Method).IsInEnum();
+        RuleFor(x => x.Reference).MaximumLength(100);
+        RuleFor(x => x.Notes).MaximumLength(300);
+    }
+}
+
+public sealed class ApprovePaymentValidator : AbstractValidator<ApprovePaymentRequest>
+{
+    public ApprovePaymentValidator()
+    {
+        RuleFor(x => x.Amount).Must(amount => amount is null || PaymentDetails.IsValidAmount(amount.Value));
+        RuleFor(x => x.Method).IsInEnum();
+        RuleFor(x => x.Reference).MaximumLength(100);
+    }
 }
 

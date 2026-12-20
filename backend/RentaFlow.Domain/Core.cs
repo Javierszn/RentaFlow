@@ -16,7 +16,8 @@ public enum UserRole { Admin, Accountant, Tenant }
 public enum UnitStatus { Available, Occupied, Maintenance }
 public enum ContractStatus { Active, ExpiringSoon, Expired, Terminated }
 public enum LateFeeType { Fixed, Percentage }
-public enum ChargeStatus { Pending, UnderReview, Paid, Rejected, Overdue }
+public enum ChargeStatus { Pending, UnderReview, Paid, Rejected, Overdue, PartiallyPaid }
+public enum ChargeKind { MonthlyRent = 0, Extraordinary = 1 }
 public enum InvoiceStatus { Unbilled, Requested, Stamped, Cancelled }
 
 public sealed record DomainError(string Code, string Message);

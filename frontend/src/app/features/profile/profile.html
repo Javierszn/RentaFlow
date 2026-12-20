@@ -1,0 +1,66 @@
+<header class="page-head"><div><h1>Mi perfil</h1><p>Actualiza tus datos y las preferencias de tu cuenta.</p></div></header>
+<div class="grid gap-4 lg:grid-cols-2">
+  <section class="panel p-5">
+    <h2 class="font-extrabold">Datos personales</h2>
+    @if (profile.error()) { <rf-state kind="error" title="No se pudo cargar el perfil" (retry)="profile.reload()" /> }
+    @else if (profile.isLoading()) { <rf-state kind="loading" title="Cargando perfil…" /> }
+    @else if (profile.hasValue()) {
+      <div class="flex flex-wrap gap-3 items-center my-4">
+        <span class="profile-avatar !w-14 !h-14 !basis-14 overflow-hidden" aria-hidden="true">
+          @if (avatar.url(); as url) { <img class="w-full h-full object-cover" [src]="url" alt="" /> }
+          @else { {{ (auth.profile()?.fullName ?? '').slice(0, 1).toUpperCase() }} }
+        </span>
+        <div>
+          <input #photo type="file" accept="image/jpeg,image/png" class="hidden" (change)="upload(photo)" />
+          <button class="btn btn-secondary" type="button" [disabled]="!!busy()" (click)="photo.click()">
+            <rf-icon [name]="busy() === 'upload' ? 'LoaderCircle' : 'Upload'" [class.animate-spin]="busy() === 'upload'" [size]="16" />
+            {{ busy() === 'upload' ? 'Subiendo…' : 'Subir foto' }}
+          </button>
+          @if (auth.profile()?.hasAvatar) {
+            <button class="btn btn-text" type="button" [disabled]="!!busy()" (click)="remove()">{{ busy() === 'remove' ? 'Quitando…' : 'Quitar foto' }}</button>
+          }
+          <p class="text-xs text-muted mt-1">JPG o PNG · máximo 2 MB</p>
+        </div>
+      </div>
+      @if (errorFor('upload') || errorFor('remove'); as error) { <p class="form-alert mb-3" role="alert">{{ error }}</p> }
+      <form [formGroup]="name" (ngSubmit)="saveName()" class="grid gap-3" novalidate>
+        <label class="field">Nombre completo<input formControlName="fullName" maxlength="150" autocomplete="name" required /></label>
+        <label class="field">Correo de acceso<input type="email" [value]="profile.value().email" readonly /></label>
+        @if (errorFor('name'); as error) { <p class="form-alert" role="alert">{{ error }}</p> }
+        <button class="btn btn-primary justify-self-start" type="submit" [disabled]="!!busy()">{{ busy() === 'name' ? 'Guardando…' : 'Guardar nombre' }}</button>
+      </form>
+    }
+  </section>
+  <section class="panel p-5">
+    <h2 class="font-extrabold mb-2">Cambiar contraseña</h2>
+    <p class="text-sm text-muted mb-4">El cambio cerrará todas tus sesiones. Vuelve a entrar con la nueva contraseña.</p>
+    <form [formGroup]="password" (ngSubmit)="savePassword()" class="grid gap-3" novalidate>
+      <label class="field">Contraseña actual<input type="password" formControlName="currentPassword" autocomplete="current-password" required /></label>
+      <label class="field">Nueva contraseña<input type="password" formControlName="newPassword" autocomplete="new-password" required />
+        <span class="hint">Entre 12 y 72 bytes UTF-8. Los caracteres acentuados pueden ocupar más de un byte.</span>
+      </label>
+      <label class="field">Confirmar contraseña<input type="password" formControlName="confirmation" autocomplete="new-password" required /></label>
+      @if (errorFor('password'); as error) { <p class="form-alert" role="alert">{{ error }}</p> }
+      <button class="btn btn-primary justify-self-start" type="submit" [disabled]="!!busy()">{{ busy() === 'password' ? 'Cambiando…' : 'Cambiar contraseña' }}</button>
+    </form>
+  </section>
+  @if (auth.role() === 'Admin') {
+    <section class="panel p-5 lg:col-span-2">
+      <h2 class="font-extrabold mb-3">Organización</h2>
+      @if (settings.error()) { <rf-state kind="error" title="No se pudo cargar la configuración" (retry)="settings.reload()" /> }
+      @else if (settings.isLoading()) { <rf-state kind="loading" title="Cargando configuración…" /> }
+      @else if (settings.hasValue()) {
+        <form [formGroup]="organization" (ngSubmit)="saveOrganization()" class="field-grid" novalidate>
+          <label class="field">Nombre de la inmobiliaria<input formControlName="name" maxlength="200" required /></label>
+          <label class="field">RFC<input class="uppercase" formControlName="taxId" maxlength="13" required /></label>
+          <label class="field !flex items-center gap-2 span-2">
+            <input type="checkbox" role="switch" formControlName="trackExpenses" /> Activar control de gastos y utilidad neta
+          </label>
+          @if (errorFor('organization'); as error) { <p class="form-alert span-2" role="alert">{{ error }}</p> }
+          <button class="btn btn-primary justify-self-start" type="submit" [disabled]="!!busy()">{{ busy() === 'organization' ? 'Guardando…' : 'Guardar organización' }}</button>
+        </form>
+      }
+    </section>
+  }
+</div>
+

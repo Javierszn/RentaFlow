@@ -11,6 +11,7 @@ import { Icon } from '../../shared/icon';
 import { StatusBadge, statusLabel } from '../../shared/status';
 import { ToastService } from '../../shared/toast';
 import { ConfirmDialog, Modal, Pager, StatePanel } from '../../shared/ui';
+import { RenewalEditor } from './renewal-editor';
 
 const decimalAmount: ValidatorFn = control => {
   const value: unknown = control.value;
@@ -93,7 +94,7 @@ export class ContractEditor implements OnInit {
     const terms = { monthlyRent, maintenanceFee, paymentDueDay, lateFeeType, lateFeeValue, securityDeposit };
     try {
       await firstValueFrom(contract
-        ? this.api.changeContractTerms(contract.id, { terms })
+        ? this.api.changeContractTerms(contract.id, terms)
         : this.api.createContract({ unitId, leaseTenantId, startDate, endDate, terms }));
       this.toast.show(contract ? 'Condiciones del contrato actualizadas.' : 'Contrato registrado.');
       this.saved.emit();
@@ -103,7 +104,7 @@ export class ContractEditor implements OnInit {
 }
 
 @Component({
-  selector: 'rf-contracts', imports: [Icon, StatusBadge, StatePanel, Pager, LocalDatePipe, MxnPipe, ContractEditor, ConfirmDialog],
+  selector: 'rf-contracts', imports: [Icon, StatusBadge, StatePanel, Pager, LocalDatePipe, MxnPipe, ContractEditor, ConfirmDialog, RenewalEditor],
   templateUrl: './contracts.html',
 })
 export class ContractsPage {
@@ -119,6 +120,7 @@ export class ContractsPage {
   protected readonly pageSize = 15;
   protected readonly editor = signal<'new' | ContractView | null>(null);
   protected readonly ending = signal<ContractView | null>(null);
+  protected readonly renewing = signal<ContractView | null>(null);
   protected readonly endingBusy = signal(false);
   protected readonly endingError = signal('');
   protected readonly filtered = computed(() => (this.contracts.hasValue() ? this.contracts.value() : [])
@@ -138,6 +140,13 @@ export class ContractsPage {
   protected confirmEnding(contract: ContractView): void {
     this.endingError.set('');
     this.ending.set(contract);
+  }
+
+  protected renewed(): void {
+    this.renewing.set(null);
+    this.status.set('');
+    this.page.set(1);
+    this.contracts.reload();
   }
 
   protected async terminate(): Promise<void> {

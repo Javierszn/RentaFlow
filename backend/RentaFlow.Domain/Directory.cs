@@ -4,18 +4,23 @@ public sealed class Organization : Entity
 {
     private Organization() { }
 
-    public Organization(Guid id, string name, string taxId, DateTimeOffset createdAt)
+    public Organization(Guid id, string name, string taxId, DateTimeOffset createdAt, bool trackExpenses = false)
     {
         Id = id;
         Name = name;
         TaxId = taxId;
         CreatedAt = createdAt;
+        TrackExpenses = trackExpenses;
     }
 
     public string Name { get; private set; } = "";
     public string TaxId { get; private set; } = "";
     public bool IsActive { get; private set; } = true;
+    public bool TrackExpenses { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
+
+    public void UpdateSettings(string name, string taxId, bool trackExpenses) =>
+        (Name, TaxId, TrackExpenses) = (name.Trim(), taxId.Trim().ToUpperInvariant(), trackExpenses);
 }
 
 public sealed class User : TenantEntity
@@ -35,11 +40,18 @@ public sealed class User : TenantEntity
     public string Email { get; private set; } = "";
     public string PasswordHash { get; private set; } = "";
     public string FullName { get; private set; } = "";
+    public string? AvatarFileKey { get; private set; }
+    public Guid SecurityStamp { get; private set; }
+    public byte[] RowVersion { get; private set; } = [];
     public UserRole Role { get; private set; }
     public bool IsActive { get; private set; } = true;
     public DateTimeOffset CreatedAt { get; private set; }
 
     public static string NormalizeEmail(string email) => email.Trim().ToLowerInvariant();
+
+    public void Rename(string name) => FullName = name.Trim();
+    public void SetAvatar(string? fileKey) => AvatarFileKey = fileKey;
+    public void ChangePassword(string hash) => (PasswordHash, SecurityStamp) = (hash, Guid.NewGuid());
 }
 
 public sealed class RefreshToken : TenantEntity
@@ -47,18 +59,20 @@ public sealed class RefreshToken : TenantEntity
     private RefreshToken() { }
 
     public RefreshToken(Guid organizationId, Guid userId, Guid familyId, string tokenHash,
-        DateTimeOffset expiresAt) : base(organizationId)
+        DateTimeOffset expiresAt, Guid securityStamp = default) : base(organizationId)
     {
         UserId = userId;
         FamilyId = familyId;
         TokenHash = tokenHash;
         ExpiresAt = expiresAt;
+        SecurityStamp = securityStamp;
     }
 
     public Guid UserId { get; private set; }
     public Guid FamilyId { get; private set; }
     public string TokenHash { get; private set; } = "";
     public DateTimeOffset ExpiresAt { get; private set; }
+    public Guid SecurityStamp { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
     public Guid? ReplacedById { get; private set; }
     public byte[] RowVersion { get; private set; } = [];

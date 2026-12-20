@@ -40,6 +40,7 @@ public static class Hosting
         services.AddSingleton<IFileStorageService, LocalFileStorageService>();
         services.AddSingleton<IPacBillingService, MockPacBillingService>();
         services.AddSingleton<IReceiptPdfService, QuestReceiptPdfService>();
+        services.AddSingleton<IChargeReportExporter, ChargeReportExporter>();
         services.AddSingleton<INotificationService, WhatsAppNotifications>();
         services.AddScoped<BillingCycle>();
         services.AddScoped<DirectoryService>();
@@ -47,6 +48,12 @@ public static class Hosting
         services.AddScoped<ContractService>();
         services.AddScoped<ChargeService>();
         services.AddScoped<ReportingService>();
+        services.AddScoped<ExpenseService>();
+        services.AddScoped<ProfileService>();
+        services.AddScoped<LocalAssistant>();
+        services.AddOptions<AssistantOptions>().Bind(configuration.GetSection("Assistant"));
+        services.AddHttpClient<IAssistantService, HybridAssistant>(client => client.Timeout = TimeSpan.FromSeconds(8))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         services.AddScoped<DbInitializer>();
         services.AddOptions<JwtSettings>().Bind(configuration.GetSection("Jwt"))
             .Validate(x => x.HasValidKey() && x.AccessMinutes is >= 15 and <= 30 && x.RefreshDays is >= 1 and <= 90 &&

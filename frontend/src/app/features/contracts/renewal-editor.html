@@ -1,0 +1,19 @@
+<rf-modal title="Renovar contrato" [description]="contract().leaseTenantName + ' · ' + contract().unitCode + ' · ' + contract().propertyName"
+  (closed)="closed.emit()" [busy]="busy()">
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="grid gap-3 sm:grid-cols-2">
+      <label class="field">Nuevo inicio<input type="date" formControlName="startDate" [min]="earliestStart()" #start (change)="setStart(start.value)" /></label>
+      <label class="field">Nuevo fin<input type="date" formControlName="endDate" [min]="form.controls.startDate.value" /></label>
+      <label class="field">Ajuste (%)<input type="number" min="0" max="100" step="0.01" formControlName="adjustment" /></label>
+      <div class="dialog-inline-info"><p>Renta actual {{ contract().terms.monthlyRent | mxn }}</p><p class="mt-1">Nueva renta <strong>{{ newRent() | mxn }}</strong></p></div>
+    </div>
+    @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-secondary" [disabled]="busy()" (click)="closed.emit()">Cancelar</button>
+      <button type="submit" class="btn btn-primary" [disabled]="busy()">
+        @if (busy()) { <rf-icon name="LoaderCircle" class="animate-spin" [size]="16" /> }Confirmar renovación
+      </button>
+    </div>
+  </form>
+</rf-modal>
+

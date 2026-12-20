@@ -55,7 +55,8 @@ export class KpiCard {
 @Component({
   selector: 'rf-modal', imports: [Icon],
   template: `
-    <dialog #dialog class="dialog" [class.dialog-wide]="wide()" (cancel)="cancel($event)" aria-labelledby="dialog-title">
+    <dialog #dialog class="dialog" [class.dialog-wide]="wide()" [class.dialog-drawer]="drawer()"
+      (cancel)="cancel($event)" aria-labelledby="dialog-title">
       <div class="dialog-header">
         <div><h2 id="dialog-title">{{ title() }}</h2>@if (description()) { <p>{{ description() }}</p> }</div>
         <button type="button" class="icon-button" aria-label="Cerrar ventana" [disabled]="busy()" (click)="closed.emit()"><rf-icon name="X" /></button>
@@ -68,6 +69,7 @@ export class Modal implements AfterViewInit {
   readonly title = input.required<string>();
   readonly description = input('');
   readonly wide = input(false);
+  readonly drawer = input(false);
   readonly busy = input(false);
   readonly closed = output<void>();
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');

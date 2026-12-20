@@ -39,7 +39,7 @@ public sealed class AuditInterceptor(ICurrentUserService current, IBusinessClock
             if (organization == Guid.Empty || organization != db.OrganizationId)
                 throw new InvalidOperationException("Una escritura intentó salir del ámbito de la organización.");
 
-            if (!db.Database.IsSqlServer() && change.Entity is Contract or RentCharge or RefreshToken or Unit &&
+            if (!db.Database.IsSqlServer() && change.Entity is Contract or RentCharge or RefreshToken or Unit or User &&
                 change.State != EntityState.Deleted)
             {
                 var version = change.Property("RowVersion");
@@ -48,12 +48,13 @@ public sealed class AuditInterceptor(ICurrentUserService current, IBusinessClock
                     version.IsModified = true;
             }
 
-            if (change.Entity is not (Contract or RentCharge or Invoice) || change.State == EntityState.Deleted)
+            if (change.Entity is not (Contract or RentCharge or ChargePayment or Invoice or Expense or Organization))
                 continue;
             var creating = change.State == EntityState.Added;
+            var deleting = change.State == EntityState.Deleted;
             db.Add(new AuditLog(organization, current.UserId, change.Metadata.ClrType.Name, ((Entity)change.Entity).Id,
-                creating ? "Created" : "Updated", creating ? null : Serialize(change, original: true),
-                Serialize(change, original: false), clock.UtcNow));
+                creating ? "Created" : deleting ? "Deleted" : "Updated", creating ? null : Serialize(change, original: true),
+                deleting ? "{}" : Serialize(change, original: false), clock.UtcNow));
         }
     }
 

@@ -30,19 +30,24 @@ export class PortalPage {
   protected readonly charges = rxResource({ params: () => this.month(), stream: ({ params }) => this.api.charges(params || undefined) });
   protected readonly contractMap = computed(() => new Map((this.contracts.hasValue() ? this.contracts.value() : [])
     .map(contract => [contract.id, contract])));
-  protected readonly active = computed(() => [...this.contractMap().values()].filter(contract =>
-    (contract.status === 'Active' || contract.status === 'ExpiringSoon') &&
-    contract.startDate <= this.today && contract.endDate >= this.today));
+  protected readonly active = computed(() => {
+    const contracts = [...this.contractMap().values()];
+    const renewed = new Set(contracts.map(contract => contract.renewedFromId));
+    return contracts.filter(contract =>
+      (contract.status === 'Active' || contract.status === 'ExpiringSoon' ||
+        (contract.status === 'Terminated' && renewed.has(contract.id))) &&
+      contract.startDate <= this.today && (contract.terminatedOn ?? contract.endDate) >= this.today);
+  });
   protected readonly currentRange = computed(() => this.charges.hasValue() ? this.charges.value() : []);
-  protected readonly balance = computed(() => this.currentRange().filter(charge => charge.status !== 'Paid')
-    .reduce((total, charge) => total + charge.totalAmount, 0));
+  protected readonly balance = computed(() => this.currentRange()
+    .reduce((total, charge) => total + charge.balanceRemaining, 0));
   protected readonly uploadFor = signal<ChargeView | null>(null);
   protected readonly file = signal<File | null>(null);
   protected readonly fileError = signal('');
   protected readonly progress = signal<number | null>(null);
   protected readonly uploading = signal(false);
   protected readonly invoiceFor = signal<string | null>(null);
-  protected readonly downloading = signal(false);
+  protected readonly downloading = signal<readonly string[]>([]);
 
   protected setMonth(value: string): void {
     if (!value || /^\d{4}-\d{2}$/.test(value)) this.month.set(value);
@@ -98,10 +103,11 @@ export class PortalPage {
   }
 
   protected async getPdf(id: string): Promise<void> {
-    this.downloading.set(true);
+    if (this.downloading().includes(id)) return;
+    this.downloading.update(ids => [...ids, id]);
     try { download(await firstValueFrom(this.api.paymentPdf(id)), 'recibo.pdf'); }
     catch { /* Reported by the interceptor. */ }
-    finally { this.downloading.set(false); }
+    finally { this.downloading.update(ids => ids.filter(current => current !== id)); }
   }
 }
 

@@ -4,13 +4,14 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from 'pdfjs-dist';
-import { ChargeView } from '../../core/api.models';
+import { ChargeView, PaymentMethod } from '../../core/api.models';
 import { ApiService } from '../../core/api.service';
 import { errorMessage } from '../../core/error.interceptor';
 import { download, MxnPipe, PeriodPipe } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { ToastService } from '../../shared/toast';
 import { Modal, StatePanel } from '../../shared/ui';
+import { paymentMethods, validPaymentAmount } from './payment-fields';
 
 @Component({
   selector: 'rf-receipt-review', imports: [ReactiveFormsModule, Modal, StatePanel, Icon, MxnPipe, PeriodPipe],
@@ -43,6 +44,10 @@ export class ReceiptReview implements OnInit, OnDestroy {
   protected readonly pages = signal(0);
   protected readonly page = signal(1);
   protected readonly reason = new FormControl('', { nonNullable: true, validators: [Validators.required, Validators.maxLength(500)] });
+  protected readonly methods = paymentMethods;
+  protected readonly amount = new FormControl<number | null>(null);
+  protected readonly method = new FormControl<PaymentMethod>('Transfer', { nonNullable: true });
+  protected readonly reference = new FormControl('', { nonNullable: true, validators: [Validators.maxLength(100)] });
 
   ngOnInit(): void { void this.load(); }
 
@@ -125,18 +130,31 @@ export class ReceiptReview implements OnInit, OnDestroy {
     if (response) download(response, 'comprobante');
   }
 
+  protected startApproval(): void {
+    this.amount.setValue(this.charge().balanceRemaining);
+    this.action.set('approve');
+  }
+
   protected async review(): Promise<void> {
     const action = this.action();
     const reason = this.reason.value.trim();
+    const amount = this.amount.value;
     if (!action || this.busy() || this.conflict()) return;
     if (action === 'reject' && (this.reason.invalid || !reason)) {
       this.note.set('Ingresa un motivo de hasta 500 caracteres.'); return;
     }
+    if (action === 'approve' && (!validPaymentAmount(amount, this.charge().balanceRemaining) || this.reference.invalid)) {
+      this.note.set('Ingresa un monto válido que no supere el saldo pendiente y una referencia de hasta 100 caracteres.');
+      return;
+    }
     this.busy.set(true);
     this.note.set('');
     try {
-      await firstValueFrom(action === 'approve' ? this.api.approve(this.charge().id) : this.api.reject(this.charge().id, reason));
-      this.toast.show(action === 'approve' ? 'Pago aprobado.' : 'El comprobante fue rechazado.');
+      const result = await firstValueFrom(action === 'approve' ? this.api.approve(this.charge().id, {
+        amount: amount ?? undefined, method: this.method.value, reference: this.reference.value.trim() || undefined,
+      }) : this.api.reject(this.charge().id, reason));
+      this.toast.show(action === 'reject' ? 'El comprobante fue rechazado.'
+        : result.balanceRemaining > 0 ? 'Abono aprobado.' : 'Pago aprobado.');
       this.changed.emit(true);
     } catch (error) {
       if (error instanceof HttpErrorResponse && error.status === 409) {

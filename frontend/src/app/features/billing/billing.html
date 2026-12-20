@@ -1,9 +1,11 @@
 <header class="page-head">
-  <div><h1>Cobranza</h1><p>Revisa comprobantes, aprueba pagos y emite recibos por periodo.</p></div>
+  <div><h1>Cobranza</h1><p>Registra pagos y abonos, revisa comprobantes y emite recibos por periodo.</p></div>
+  <button class="btn btn-secondary" type="button" [disabled]="!contracts.hasValue() || !contracts.value().length"
+    (click)="chargeEditor.set('extraordinary')"><rf-icon name="Plus" [size]="17" />Cargo extraordinario</button>
 </header>
 <div class="panel filters">
   <label class="field">Periodo<input type="month" [value]="month()" #period (change)="setMonth(period.value)" /></label>
-  <label class="field">Estatus<select #state [value]="status()" (change)="status.set(state.value); page.set(1)">
+  <label class="field">Estatus<select #state [value]="status()" (change)="setStatus(state.value)">
     <option value="">Todos los estatus</option>@for (option of options; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
   </select></label>
 </div>
@@ -15,27 +17,52 @@
   @else if (charges.isLoading()) { <rf-state kind="loading" title="Cargando cargos…" /> }
   @else if (visible().length) {
     <div class="table-scroll"><table class="data">
-      <thead><tr><th>Arrendatario / Unidad</th><th>Vencimiento</th><th>Importe</th><th>Estatus</th><th>Acciones</th></tr></thead>
+      <thead><tr><th>Arrendatario / Unidad</th><th>Concepto</th><th>Vencimiento</th><th>Total</th><th>Pagado</th><th>Saldo pendiente</th><th>Estatus</th><th>Acciones</th></tr></thead>
       <tbody>
         @for (charge of visible(); track charge.id) {
           @let contract = contractMap().get(charge.contractId);
           <tr>
             <td><strong>{{ contract?.leaseTenantName ?? 'Contrato ' + charge.contractId.slice(0, 8) }}</strong>
               @if (contract) { <small>{{ contract.unitCode }} · {{ contract.propertyName }}</small> }</td>
+            <td><span class="charge-concept" [class.charge-concept-extra]="charge.kind === 'Extraordinary'">{{ charge.concept }}</span>
+              @if (charge.description) { <small>{{ charge.description }}</small> }</td>
             <td class="whitespace-nowrap">{{ charge.dueDate | localDate }}</td>
             <td class="whitespace-nowrap"><strong>{{ charge.totalAmount | mxn }}</strong>
               @if (charge.lateFeeAmount > 0) { <small>Mora {{ charge.lateFeeAmount | mxn }}</small> }</td>
+            <td class="whitespace-nowrap">{{ charge.paidAmount | mxn }}</td>
+            <td class="whitespace-nowrap"><strong>{{ charge.balanceRemaining | mxn }}</strong></td>
             <td><rf-status [value]="charge.status" /></td>
             <td>
               <div class="flex flex-wrap gap-1 min-w-[210px]">
                 @if (charge.receiptUploadedAt) {
                   <button type="button" class="btn btn-secondary" (click)="review.set(charge)"><rf-icon name="Eye" [size]="15" />{{ charge.status === 'UnderReview' ? 'Revisar' : 'Comprobante' }}</button>
                 }
+                @if (charge.balanceRemaining > 0 && charge.status !== 'UnderReview' && charge.status !== 'Paid') {
+                  <button type="button" class="btn btn-primary" (click)="payment.set(charge)"><rf-icon name="Banknote" [size]="15" />Registrar pago</button>
+                }
+                @if (charge.paidAmount > 0) {
+                  <button type="button" class="btn btn-text" (click)="history.set(charge)">Historial de pagos</button>
+                  @let pdf = working(charge.id, 'pdf');
+                  <button type="button" class="btn btn-text" [disabled]="pdf" (click)="perform(charge.id, 'pdf')">
+                    <rf-icon [name]="pdf ? 'LoaderCircle' : 'ArrowDownToLine'" [class.animate-spin]="pdf" [size]="15" />
+                    {{ pdf ? 'Generando PDF…' : 'Descargar recibo PDF' }}
+                  </button>
+                }
                 @if (charge.status === 'Paid') {
-                  <button type="button" class="btn btn-text" [disabled]="!!pending()" (click)="perform(charge.id, 'pdf')"><rf-icon name="ArrowDownToLine" [size]="15" />Descargar recibo PDF</button>
-                  <button type="button" class="btn btn-text" [disabled]="!!pending()" (click)="perform(charge.id, 'invoice')">Timbrar CFDI (simulado)</button>
+                  @let stamp = working(charge.id, 'invoice');
+                  <button type="button" class="btn btn-text" [disabled]="stamp" (click)="perform(charge.id, 'invoice')">
+                    @if (stamp) { <rf-icon name="LoaderCircle" class="animate-spin" [size]="15" /> }
+                    {{ stamp ? 'Timbrando…' : 'Timbrar CFDI (simulado)' }}
+                  </button>
                 } @else {
-                  <button type="button" class="btn btn-text" [disabled]="!!pending()" (click)="perform(charge.id, 'whatsapp')"><rf-icon name="MessageCircle" [size]="15" />Recordatorio WhatsApp</button>
+                  @let whatsapp = working(charge.id, 'whatsapp');
+                  <button type="button" class="btn btn-text" [disabled]="whatsapp" (click)="perform(charge.id, 'whatsapp')">
+                    <rf-icon [name]="whatsapp ? 'LoaderCircle' : 'MessageCircle'" [class.animate-spin]="whatsapp" [size]="15" />
+                    {{ whatsapp ? 'Abriendo WhatsApp…' : 'Recordatorio WhatsApp' }}
+                  </button>
+                }
+                @if (canApplyLateFee(charge)) {
+                  <button type="button" class="btn btn-text" (click)="chargeEditor.set(charge)">Aplicar mora</button>
                 }
               </div>
             </td>
@@ -46,9 +73,21 @@
     @if (filtered().length > pageSize) { <rf-pager [page]="page()" [hasNext]="page() * pageSize < filtered().length" (changed)="page.set($event)" /> }
   } @else { <rf-state title="No hay cargos para este periodo y estatus" /> }
 </section>
+@if (chargeEditor(); as selected) {
+  <rf-charge-editor [period]="month()" [charge]="selected === 'extraordinary' ? undefined : selected"
+    [contracts]="contracts.hasValue() ? contracts.value() : []" (closed)="chargeEditor.set(null)" (saved)="chargeSaved($event)" />
+}
 @if (review(); as charge) {
   <rf-receipt-review [charge]="charge" [title]="contractMap().get(charge.contractId)?.leaseTenantName ?? 'Cargo del periodo'"
     (closed)="review.set(null)" (changed)="refresh($event)" />
+}
+@if (payment(); as charge) {
+  <rf-payment-editor [charge]="charge" [name]="contractMap().get(charge.contractId)?.leaseTenantName ?? 'Cargo del periodo'"
+    (closed)="payment.set(null)" (changed)="paymentChanged($event)" />
+}
+@if (history(); as charge) {
+  <rf-payment-history [charge]="charge" [name]="contractMap().get(charge.contractId)?.leaseTenantName ?? 'Cargo del periodo'"
+    (closed)="history.set(null)" />
 }
 @if (invoice(); as stamped) { <rf-invoice-panel [chargeId]="stamped.rentChargeId" [stamped]="stamped" (closed)="invoice.set(null)" /> }
 @if (reminder(); as link) {

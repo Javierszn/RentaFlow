@@ -5,6 +5,7 @@ import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { errorMessage } from '../../core/error.interceptor';
 import { download, daysUntil, LocalDatePipe, mexicoToday, MxnPipe } from '../../shared/format';
 import { Icon } from '../../shared/icon';
 import { ToastService } from '../../shared/toast';
@@ -26,6 +27,7 @@ export class DashboardPage {
   protected readonly propertyId = signal('');
   protected readonly horizon = signal<30 | 60>(30);
   protected readonly showCycle = signal(false);
+  protected readonly cycleError = signal('');
   protected readonly running = signal(false);
   protected readonly exporting = signal(false);
   protected readonly properties = rxResource({ stream: () => this.api.properties() });
@@ -44,6 +46,8 @@ export class DashboardPage {
   protected setMonth(value: string): void { if (/^\d{4}-\d{2}$/.test(value)) this.month.set(value); }
 
   protected async runCycle(): Promise<void> {
+    if (this.running()) return;
+    this.cycleError.set('');
     this.running.set(true);
     try {
       const result = await firstValueFrom(this.api.runCycle());
@@ -52,7 +56,7 @@ export class DashboardPage {
       this.showCycle.set(false);
       this.summary.reload();
       this.contracts.reload();
-    } catch { /* Reported by the interceptor. */ }
+    } catch (error) { this.cycleError.set((await errorMessage(error)).message); }
     finally { this.running.set(false); }
   }
 

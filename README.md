@@ -47,11 +47,19 @@ Invoke-RestMethod "$base/api/dashboard/summary?month=$month" -Headers $headers
 
 | Rol | Pantalla inicial | Acciones |
 | --- | --- | --- |
-| Admin | `/dashboard` | Consulta indicadores, genera cargos, exporta CSV, mantiene el directorio, crea contratos, revisa pagos, timbra CFDI simulados y consulta la auditoría. |
-| Accountant | `/dashboard` | Consulta indicadores, inmuebles y contratos, exporta CSV, revisa pagos y timbra CFDI simulados. |
-| Tenant | `/portal` | Consulta sus unidades y contratos, sube comprobantes, revisa el estatus de sus facturas y descarga recibos. |
+| Admin | `/dashboard` | Genera cargos, administra y renueva contratos, crea usuarios, registra y elimina gastos, configura la organización y consulta la auditoría. |
+| Accountant | `/dashboard` | Consulta contratos e indicadores, registra pagos, cargos extraordinarios y gastos, revisa comprobantes y exporta reportes. |
+| Tenant | `/portal` | Consulta sus contratos y saldos, sube comprobantes, revisa el estatus de sus facturas y descarga recibos de pagos o abonos. |
 
-La cobranza incluye revisión de PDF e imágenes en la aplicación, avisos de conflicto al revisar un pago y enlaces de WhatsApp con el saldo y la unidad. La sesión se conserva durante la vida de la pestaña y el frontend comparte una sola renovación ante respuestas 401 concurrentes.
+- **Cobranza** (`/billing`) muestra el total, el importe abonado y el saldo de cada cargo. Admin y Accountant registran un pago de oficina o revisan un comprobante con un monto editable. El historial muestra fecha, método, referencia y notas. El CFDI simulado se timbra después de liquidar el cargo.
+- **Reportes** (`/reports`) ofrece filtros de Hoy, Ayer, Últimos 7 días, Este mes, Mes pasado, Rango personalizado e Histórico. La vista pagina el detalle, calcula los totales del filtro completo y descarga archivos CSV, Excel y PDF.
+- **Contratos** (`/contracts`) permite editar, terminar y renovar según el estado del contrato. Para renovar, el formulario propone un año a partir del día siguiente al vencimiento (o desde hoy si ya venció) y muestra la renta ajustada antes de guardar.
+- **Usuarios** (`/users`) permite a Admin crear cuentas de Admin, Accountant y Tenant. El registro requiere un mínimo de 12 caracteres y un máximo de 72 bytes UTF-8. Vincula una cuenta Tenant en **Inmuebles → Arrendatarios → Cuenta del portal**.
+- **Gastos** (`/expenses`) aparece cuando Admin activa el control de gastos en **Mi perfil → Organización**. Incluye filtros por fecha, propiedad y categoría. La demo incluye cinco gastos de San Luis Potosí.
+- **Mi perfil** (`/profile`) permite a los tres roles actualizar su nombre, subir o quitar un avatar privado y cambiar su contraseña. Admin también administra el nombre y RFC de la inmobiliaria y el control de gastos.
+- **Copiloto IA** abre una consulta rápida para Admin y Accountant en cualquier pantalla autenticada. Usa los datos actuales de su organización.
+
+La sesión se conserva durante la vida de la pestaña y el frontend comparte una sola renovación ante respuestas 401 concurrentes.
 
 ## Arquitectura
 
@@ -71,11 +79,12 @@ flowchart LR
 
 - **Aislamiento.** Los filtros globales de EF Core toman la organización del JWT validado o de un ámbito explícito de trabajo interno. Las claves primarias y foráneas de negocio incluyen `OrganizationId`. El interceptor verifica la organización de cada escritura. Los arrendatarios acceden únicamente a contratos vinculados con su usuario y a los cargos y documentos de esos contratos. Un ID ajeno devuelve `404`. [Filtros globales de EF Core](https://learn.microsoft.com/ef/core/querying/filters)
 - **Sesiones.** BCrypt con costo 12, JWT de 20 minutos por defecto y refresh tokens aleatorios de 256 bits persistidos con hash SHA-256. Cada renovación rota el refresh token dentro de su sesión. La reutilización de un token ya rotado y el logout revocan la familia. El cliente debe reemplazar el refresh token al renovar. El access token sigue sujeto a su vencimiento y a la validación del usuario y la organización en cada solicitud.
-- **Concurrencia e idempotencia.** SQL Server usa `rowversion` en contratos y cargos, además de unidades y refresh tokens. Un índice filtrado reserva como máximo un contrato `Active` o `ExpiringSoon` por unidad. El índice único `(ContractId, BillingPeriod)` impide cobros duplicados. El ciclo reintenta conflictos recuperables y una segunda solicitud de factura devuelve la factura existente. [Concurrencia optimista en EF Core](https://learn.microsoft.com/ef/core/saving/concurrency)
-- **Auditoría y observabilidad.** El `SaveChangesInterceptor` agrega los cambios de contratos, cargos y facturas a la misma transacción. Registra el actor, los valores anteriores y nuevos y la fecha UTC. Los procesos de sistema registran actor vacío. Serilog escribe JSON estructurado y devuelve `X-Correlation-Id` en la respuesta. Los errores de API usan `application/problem+json`.
+- **Concurrencia e idempotencia.** SQL Server usa `rowversion` en contratos, cargos, unidades, usuarios y refresh tokens. Un índice filtrado reserva como máximo un contrato `Active` o `ExpiringSoon` por unidad. El índice único `(ContractId, BillingPeriod)` se aplica a cargos `MonthlyRent`. La renovación conserva ambos contratos, cambia la reserva en una transacción y admite una sola renovación por contrato. [Concurrencia optimista en EF Core](https://learn.microsoft.com/ef/core/saving/concurrency)
+- **Auditoría y observabilidad.** El `SaveChangesInterceptor` agrega los cambios de contratos, cargos, pagos, facturas, gastos y configuración de la organización a la misma transacción. Registra el actor, los valores anteriores y nuevos y la fecha UTC. Los procesos de sistema registran actor vacío. Serilog escribe JSON estructurado y devuelve `X-Correlation-Id` en la respuesta. Los errores de API usan `application/problem+json`.
 - **Archivos.** Los comprobantes se guardan en el volumen privado bajo la organización y una clave GUID. La API coteja extensión y firma básica, limita el contenido a 5 MiB y sirve la descarga como adjunto. El acceso se valida antes de abrir el archivo. El respaldo operativo debe incluir el volumen y la base.
 - **Calendario e importes.** El calendario de cobro usa `America/Mexico_City`. Se cobra el mes completo si el contrato vigente cubre parte del periodo. El vencimiento del primer cargo respeta la fecha de inicio y la mora se aplica una vez al cargo pendiente después de vencer. La mora porcentual usa la renta base emitida, con redondeo a dos decimales. Los cambios de renta y mantenimiento afectan los cargos nuevos y la regla de mora se evalúa con los términos vigentes cuando el cargo vence.
-- **Indicadores.** El ingreso esperado incluye renta y mantenimiento emitidos o previstos para el periodo. La cobranza de la serie se atribuye al mes del cargo pagado. El saldo vencido incluye cargos de ese periodo impagos después del vencimiento. La ocupación se expresa como porcentaje de unidades rentables a la fecha de corte. Los conteos a 30 y 60 días se calculan desde hoy. La exportación usa CSV UTF-8 con BOM.
+- **Indicadores.** El ingreso esperado del dashboard incluye renta y mantenimiento emitidos o previstos, más cargos extraordinarios emitidos. La cobranza suma los abonos y pagos acumulados de los cargos de cada mes. El saldo vencido suma el importe restante de cargos cuya fecha de vencimiento ya pasó. La ocupación se expresa como porcentaje de unidades rentables a la fecha de corte. Los conteos a 30 y 60 días se calculan desde hoy.
+- **Pagos.** El nuevo registro `ChargePayment` guarda cada transacción en la misma operación que el acumulado y el estado del cargo, con `rowversion` para resolver escrituras concurrentes. La migración `ChargePaymentsAndReportFilters` reconstruye un pago por cargo previamente liquidado con la fecha y el revisor registrados.
 
 ## API
 
@@ -88,17 +97,71 @@ flowchart LR
 | Propiedades, unidades y arrendatarios | `/api/properties`, `/api/properties/{id}/units`, `/api/lease-tenants` | Lectura Admin y Accountant, escritura Admin |
 | Consultar contratos | `GET /api/contracts`, `GET /api/contracts/{id}` | Staff y Tenant con contrato propio |
 | Administrar contratos | `POST /api/contracts`, `PUT /api/contracts/{id}/terms`, `POST /api/contracts/{id}/terminate` | Admin |
+| Renovar contrato | `POST /api/contracts/{id}/renew` | Admin |
 | Consultar cargos | `GET /api/charges`, `GET /api/charges/{id}` | Staff y Tenant con cargo propio |
+| Crear cargo extraordinario y aplicar mora manual | `POST /api/charges/extraordinary`, `POST /api/charges/{id}/late-fee` | Staff |
 | Subir o descargar comprobante | `POST/GET /api/charges/{id}/receipt` | Staff y Tenant con cargo propio |
 | Revisar pago | `POST /api/charges/{id}/approve`, `POST /api/charges/{id}/reject` | Admin y Accountant |
+| Registrar pago directo e historial | `POST/GET /api/charges/{id}/payments` | Admin y Accountant |
 | Ejecutar ciclo mensual | `POST /api/billing/run-cycle` | Admin de la organización actual |
 | Emitir CFDI simulado | `POST /api/charges/{id}/invoice` | Admin y Accountant |
 | Descargar documentos | `GET /api/charges/{id}/payment-receipt`, `GET /api/charges/{id}/invoice/xml` | Staff y Tenant con cargo propio |
 | Recordatorio por WhatsApp | `GET /api/charges/{id}/whatsapp` | Admin y Accountant |
 | Dashboard y corte mensual | `GET /api/dashboard/summary?month=YYYY-MM`, `GET /api/reports/monthly-cut?month=YYYY-MM` | Admin y Accountant |
+| Consultar reporte flexible | `GET /api/reports/charges` | Admin y Accountant |
+| Exportar reporte flexible | `GET /api/reports/charges/export?format=csv\|xlsx\|pdf` | Admin y Accountant |
 | Auditoría | `GET /api/audit?entityId={id}` | Admin |
+| Configuración de la organización | `GET /api/organization/settings`, `PUT /api/organization/settings` | Lectura Staff, escritura Admin |
+| Gastos | `GET/POST /api/expenses`, `DELETE /api/expenses/{id}` | Lectura y registro Staff, eliminación Admin |
+| Perfil y contraseña | `GET/PUT /api/profile`, `PUT /api/profile/password` | Usuario autenticado |
+| Avatar privado | `GET/POST/DELETE /api/profile/avatar` | Usuario autenticado, solo su avatar |
+| Copiloto IA | `POST /api/assistant/ask` | Staff, con límite de solicitudes |
 
-Staff agrupa a Admin y Accountant. Los listados aceptan `page` y `size`, con un máximo de 100 registros por página. Para subir un comprobante, envía `multipart/form-data` con un campo `file`. La revisión pasa por `UnderReview` y el rechazo acepta `{"reason":"..."}`. El arrendatario puede corregir y reenviar un comprobante rechazado. El recibo PDF está disponible al aprobar el cargo. El XML tiene una estructura de ejemplo marcada como simulación y carece de validez fiscal. [CFDI 4.0 del SAT](https://wwwmatnp.sat.gob.mx/cs/Satellite?blobcol=urldata&blobkey=id&blobtable=MungoBlobs&blobwhere=1705376463223&ssbinary=true#page=1)
+Staff agrupa a Admin y Accountant. Los listados aceptan `page` y `size`, con un máximo de 100 registros por página. Los CFDI XML son simulados y carecen de validez fiscal. [CFDI 4.0 del SAT](https://wwwmatnp.sat.gob.mx/cs/Satellite?blobcol=urldata&blobkey=id&blobtable=MungoBlobs&blobwhere=1705376463223&ssbinary=true#page=1)
+
+### Pagos y comprobantes
+
+`POST /api/charges/{id}/payments` recibe `amount` en MXN, `method` (`Transfer`, `Cash`, `Card` o `Check`) y, si se proporcionan, `reference` (100 caracteres), `notes` (300) y `paidOn` (`YYYY-MM-DD`, fecha local hasta hoy). Devuelve el cargo con `paidAmount`, `balanceRemaining` y `lastPaymentAt`. Si el saldo restante es positivo pasa a `PartiallyPaid`. Al liquidarse pasa a `Paid`. El historial de pagos incluye las notas y lo consulta Staff.
+
+La subida de un comprobante usa `multipart/form-data` con un campo `file` y pasa el cargo a `UnderReview`. La aprobación acepta opcionalmente `amount`, `method` y `reference`. Una solicitud de aprobación con cuerpo vacío liquida el saldo como transferencia. El rechazo acepta `{"reason":"..."}`. Se puede volver a subir un comprobante después de un rechazo o un abono parcial. El recibo PDF está disponible desde el primer pago registrado y muestra el desglose y el saldo restante.
+
+### Filtros y descargas de cargos
+
+`GET /api/charges` acepta `from`, `to`, `dateField`, `propertyId` y `status` junto con los filtros existentes `month` y `contractId`. Los endpoints de reportes usan los mismos filtros de fecha, propiedad y estado. Las fechas son inclusivas, se envían como `YYYY-MM-DD` y usan el calendario de Ciudad de México.
+
+| `dateField` | Fecha que se compara |
+| --- | --- |
+| `dueDate` (predeterminado) | Vencimiento del cargo. |
+| `paidAt` | Fecha del último pago o abono registrado en el cargo. |
+| `billingPeriod` | Primer día del mes del periodo. |
+
+Sin `from` ni `to`, el reporte incluye el histórico. Puedes enviar un solo límite o un rango completo. Cada fila muestra el importe total, el monto abonado acumulado y el saldo actual del cargo. El resumen suma esos importes para todos los cargos que cumplen los filtros. Si envías `page` o `size`, solo se pagina el detalle. La descarga incluye el filtro completo.
+
+El CSV usa UTF-8 con BOM y escapa texto con prefijos de fórmula. Excel incluye las hojas **Resumen** y **Detalle**, importes numéricos en MXN y una fila de totales. El PDF incluye los filtros aplicados, los totales y una tabla imprimible. Las exportaciones identifican el tipo y concepto de cada cargo.
+
+### Cargos extraordinarios y renovaciones
+
+`POST /api/charges/extraordinary` recibe `contractId`, `billingPeriod` (`YYYY-MM`), `dueDate`, `concept` (120 caracteres), `description` (opcional, 400 caracteres) y `amount` positivo en MXN. Se pueden registrar varios cargos del mismo contrato y periodo. El ciclo mensual solo crea rentas y marca vencidos los cargos extraordinarios pendientes. Staff puede aplicar una sola mora manual a un saldo vencido mediante `POST /api/charges/{id}/late-fee` con `amount`.
+
+`POST /api/contracts/{id}/renew` recibe `startDate`, `endDate` y, opcionalmente, `increasePercentage` entre 0 y 100 o un objeto `terms`. Conserva unidad y arrendatario. Para un contrato activo o por vencer, la fecha efectiva de cierre es el menor valor entre su fin original y el día previo al nuevo inicio. Si el contrato venció, su unidad debe seguir disponible. Si ambos contratos cubren días del mes de transición, la renta completa de ese mes corresponde al anterior y la nueva renta mensual se cobra desde el siguiente periodo.
+
+### Gastos y perfil
+
+`trackExpenses` viene desactivado para las organizaciones nuevas. Al activarlo, se habilita el listado de gastos y las métricas `expensesTotal` y `netIncome`. `GET /api/expenses` filtra por `from`, `to`, `propertyId` y `category`. El dashboard y los reportes aplican el rango y propiedad a `expenseDate`. Los gastos generales se incluyen con el filtro de todas las propiedades. La utilidad neta es la cobranza acumulada del corte menos los gastos del rango.
+
+`POST /api/profile/avatar` recibe un campo multipart `file` con un JPG o PNG de hasta 2 MiB. `PUT /api/profile/password` recibe `currentPassword` y `newPassword`. La nueva contraseña acepta entre 12 y 72 bytes UTF-8. Tras cambiarla, se invalidan los JWT y refresh tokens anteriores del usuario y la aplicación lo lleva al login.
+
+### Copiloto IA
+
+El modo local es gratuito y funciona sin credenciales. Acepta preguntas sobre deuda y cartera vencida, contratos por vencer en 30 o 60 días, ingresos y gastos, unidades disponibles y borradores de recordatorio. Indica un periodo `YYYY-MM` o escribe «mes pasado» al consultar saldos o finanzas. El endpoint recibe `{"question":"¿Quién debe este mes?"}` y devuelve los datos calculados en la organización de la sesión.
+
+| Variable de entorno de la API | Variable en `.env` para Compose | Valor |
+| --- | --- | --- |
+| `Assistant__Provider` | `ASSISTANT_PROVIDER` | `None` (predeterminado), `Gemini` u `OpenAI` |
+| `Assistant__ApiKey` | `ASSISTANT_API_KEY` | Clave privada del proveedor |
+| `Assistant__Model` | `ASSISTANT_MODEL` | Identificador de un modelo disponible en la cuenta |
+
+Al activar un proveedor, la API envía el tema y las métricas agregadas para redactar la introducción de la respuesta. Los nombres, contactos, filas y la consulta original permanecen en RentaFlow. Las cifras se calculan localmente. Un error del proveedor o una respuesta inutilizable devuelve el resultado local. [OpenAI Responses](https://platform.openai.com/docs/api-reference/responses/create) · [Gemini generateContent](https://ai.google.dev/api/generate-content)
 
 ## Desarrollo y verificación
 
@@ -133,6 +196,8 @@ La suite usa SQLite relacional y bases aisladas por defecto. Para ejecutar las m
 dotnet tool restore
 dotnet ef migrations script --idempotent --project backend/RentaFlow.Infrastructure --startup-project backend/RentaFlow.Api
 ~~~
+
+La migración `WorkspaceOperationsAndProfile` clasifica los cargos existentes como renta mensual, agrega el índice filtrado y crea el esquema de gastos, renovación y perfil. En una demo ya inicializada, activa el módulo de gastos y agrega los ejemplos una sola vez.
 
 ## Configuración de despliegue
 

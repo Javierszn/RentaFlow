@@ -16,6 +16,7 @@ internal static class Policies
     public const string Member = "Member";
     public const string AuthRate = "AuthRate";
     public const string UploadRate = "UploadRate";
+    public const string AssistantRate = "AssistantRate";
 }
 
 public sealed class CorrelationMiddleware(RequestDelegate next)
@@ -95,13 +96,25 @@ internal static class ApiSupport
         services.AddSingleton<IValidator<ContractRequest>, ContractValidator>();
         services.AddSingleton<IValidator<ChangeTermsRequest>, ChangeTermsValidator>();
         services.AddSingleton<IValidator<RejectPaymentRequest>, RejectPaymentValidator>();
+        services.AddSingleton<IValidator<RecordPaymentRequest>, RecordPaymentValidator>();
+        services.AddSingleton<IValidator<ApprovePaymentRequest>, ApprovePaymentValidator>();
+        services.AddSingleton<IValidator<ExtraordinaryChargeRequest>, ExtraordinaryChargeValidator>();
+        services.AddSingleton<IValidator<ManualLateFeeRequest>, ManualLateFeeValidator>();
+        services.AddSingleton<IValidator<RenewContractRequest>, RenewContractValidator>();
+        services.AddSingleton<IValidator<OrganizationSettingsRequest>, OrganizationSettingsValidator>();
+        services.AddSingleton<IValidator<ExpenseRequest>, ExpenseValidator>();
+        services.AddSingleton<IValidator<ProfileRequest>, ProfileValidator>();
+        services.AddSingleton<IValidator<ChangePasswordRequest>, ChangePasswordValidator>();
+        services.AddSingleton<IValidator<AssistantRequest>, AssistantValidator>();
     }
 
     public static RouteHandlerBuilder Validate<T>(this RouteHandlerBuilder builder) where T : class
     {
         return builder.AddEndpointFilter(async (context, next) =>
         {
-            var value = context.Arguments.OfType<T>().Single();
+            var value = context.Arguments.OfType<T>().SingleOrDefault();
+            if (value is null)
+                return await next(context);
             var validator = context.HttpContext.RequestServices.GetRequiredService<IValidator<T>>();
             var validation = await validator.ValidateAsync(value, context.HttpContext.RequestAborted);
             return validation.IsValid ? await next(context) : Results.ValidationProblem(validation.ToDictionary());

@@ -7,21 +7,29 @@ import { Icon } from '../../shared/icon';
 import { StatusBadge, statusLabel } from '../../shared/status';
 import { Modal, Pager, StatePanel } from '../../shared/ui';
 
-const entities: Record<string, string> = { Contract: 'Contrato', RentCharge: 'Cargo', Invoice: 'Factura' };
+const entities: Record<string, string> = {
+  Contract: 'Contrato', RentCharge: 'Cargo', ChargePayment: 'Pago', Invoice: 'Factura',
+  Expense: 'Gasto', Organization: 'Organización',
+};
 const fields: Record<string, string> = {
   Status: 'Estatus', UnitId: 'Unidad', LeaseTenantId: 'Arrendatario', ContractId: 'Contrato', RentChargeId: 'Cargo',
   StartDate: 'Inicio', EndDate: 'Fin', TerminatedOn: 'Terminación', MonthlyRent: 'Renta mensual',
   PaymentDueDay: 'Día de pago', LateFeeType: 'Tipo de mora', LateFeeValue: 'Valor de mora',
   SecurityDeposit: 'Depósito', BillingPeriod: 'Periodo', DueDate: 'Vencimiento', BaseRentAmount: 'Renta base',
   MaintenanceFee: 'Mantenimiento', MaintenanceAmount: 'Mantenimiento', LateFeeAmount: 'Mora', TotalAmount: 'Total',
-  ReceiptUploadedAt: 'Comprobante recibido', PaidAt: 'Pago aprobado', ReviewedByUserId: 'Revisado por',
+  ReceiptUploadedAt: 'Comprobante recibido', PaidAt: 'Fecha de pago', ReviewedByUserId: 'Revisado por',
   RejectionReason: 'Motivo de rechazo', FiscalUuid: 'UUID fiscal', StampedAt: 'Timbrado', Series: 'Serie', Folio: 'Folio',
   ReceiptFileKey: 'Archivo del comprobante', XmlFileKey: 'Archivo XML', PdfFileKey: 'Recibo PDF',
   OrganizationId: 'Organización', Id: 'Identificador',
+  Amount: 'Importe', Method: 'Método', Reference: 'Referencia', Notes: 'Notas', RecordedByUserId: 'Registrado por',
+  PaidAmount: 'Total abonado', LastPaymentAt: 'Último pago',
+  Kind: 'Tipo de cargo', Concept: 'Concepto', Description: 'Descripción', Category: 'Categoría',
+  ExpenseDate: 'Fecha del gasto', PropertyId: 'Propiedad', RenewedFromId: 'Contrato anterior',
+  TrackExpenses: 'Control de gastos', TaxId: 'RFC', Name: 'Nombre',
 };
 const statuses: Record<string, string[]> = {
   Contract: ['Active', 'ExpiringSoon', 'Expired', 'Terminated'],
-  RentCharge: ['Pending', 'UnderReview', 'Paid', 'Rejected', 'Overdue'],
+  RentCharge: ['Pending', 'UnderReview', 'Paid', 'Rejected', 'Overdue', 'PartiallyPaid'],
   Invoice: ['Unbilled', 'Requested', 'Stamped', 'Cancelled'],
 };
 
@@ -37,6 +45,11 @@ function displayValue(entity: string, key: string, value: unknown): string {
   if (value === null || value === undefined) return '—';
   if (key === 'Status' && typeof value === 'number') return statusLabel(statuses[entity]?.[value] ?? String(value));
   if (key === 'LateFeeType' && typeof value === 'number') return value === 0 ? 'Monto fijo' : 'Porcentaje';
+  if (key === 'Kind' && typeof value === 'number') return value === 0 ? 'Renta mensual' : 'Extraordinario';
+  if (key === 'Category' && typeof value === 'number') {
+    return ['Mantenimiento', 'Servicios', 'Vigilancia', 'Limpieza', 'Impuestos', 'Otro'][value] ?? String(value);
+  }
+  if (key === 'Method' && typeof value === 'number') return ['Transferencia', 'Efectivo', 'Tarjeta', 'Cheque'][value] ?? String(value);
   return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 

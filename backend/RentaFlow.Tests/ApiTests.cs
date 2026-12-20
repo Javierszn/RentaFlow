@@ -12,7 +12,7 @@ using Xunit;
 
 namespace RentaFlow.Tests;
 
-public sealed class ApiTests : IAsyncLifetime
+public sealed partial class ApiTests : IAsyncLifetime
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -147,7 +147,7 @@ public sealed class ApiTests : IAsyncLifetime
         var reminder = await GetAsync<JsonElement>(reviewer, $"/api/charges/{charge.Id}/whatsapp");
         var uri = new Uri(reminder.GetProperty("url").GetString()!);
         uri.GetLeftPart(UriPartial.Path).Should().Be("https://wa.me/524441230900");
-        Uri.UnescapeDataString(uri.Query).Should().Contain("15,600.00 MXN");
+        Uri.UnescapeDataString(uri.Query).Should().Contain("$0.00 MXN");
         Uri.UnescapeDataString(uri.Query).Should().Contain("OF-201").And.Contain(RentaFlowFactory.Period);
     }
 

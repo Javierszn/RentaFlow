@@ -58,7 +58,8 @@ public sealed class DbInitializer(RentaFlowDbContext db, TenantScope scope, IBus
         var now = clock.UtcNow;
         var today = clock.Today;
         var month = BillingMonth.From(today);
-        var organization = new Organization(organizationId, "Inmobiliaria Potosina Demo S.A. de C.V.", "IPD240101L18", now);
+        var organization = new Organization(organizationId, "Inmobiliaria Potosina Demo S.A. de C.V.", "IPD240101L18", now,
+            trackExpenses: true);
         var admin = NewUser("admin@rentaflow.demo", "RentaFlow!Admin2026", "Mariana Torres", UserRole.Admin);
         var accountant = NewUser("contabilidad@rentaflow.demo", "RentaFlow!Contabilidad2026", "José Luis Rangel", UserRole.Accountant);
         var tenantUser1 = NewUser("oficinas@rentaflow.demo", "RentaFlow!Oficinas2026", "Gabriela Medina", UserRole.Tenant);
@@ -98,6 +99,17 @@ public sealed class DbInitializer(RentaFlowDbContext db, TenantScope scope, IBus
         db.AddRange(organization, admin, accountant, tenantUser1, tenantUser2, tenant1, tenant2, tenant3, tower, plaza);
         db.AddRange(units);
         db.AddRange(contracts);
+        db.AddRange(
+            new Expense(organizationId, tower.Id, ExpenseCategory.Mantenimiento, "Servicio preventivo de elevadores",
+                6800m, month.FirstDay, "MTTO-ELEV", accountant.Id, now),
+            new Expense(organizationId, tower.Id, ExpenseCategory.Vigilancia, "Turno nocturno de vigilancia",
+                8450m, month.FirstDay.AddDays(Math.Min(today.Day - 1, 4)), "SEG-01", accountant.Id, now),
+            new Expense(organizationId, plaza.Id, ExpenseCategory.Limpieza, "Limpieza de áreas comunes",
+                3200m, month.FirstDay.AddDays(Math.Min(today.Day - 1, 5)), "LIMP-01", accountant.Id, now),
+            new Expense(organizationId, plaza.Id, ExpenseCategory.Servicios, "Alumbrado de estacionamiento",
+                1850.50m, month.FirstDay.AddDays(Math.Min(today.Day - 1, 6)), null, accountant.Id, now),
+            new Expense(organizationId, null, ExpenseCategory.Impuestos, "Cuota administrativa",
+                910m, month.FirstDay.AddDays(Math.Min(today.Day - 1, 8)), null, accountant.Id, now));
 
         using var sample = new MemoryStream(DemoTransferPdf());
         var proof = await files.SaveAsync(organizationId, sample, FileFormat.Pdf, ct);
@@ -109,13 +121,17 @@ public sealed class DbInitializer(RentaFlowDbContext db, TenantScope scope, IBus
             var historical = new RentCharge(contracts[0], month.AddMonths(offset));
             var paidAt = now.AddMonths(offset);
             historical.SubmitReceipt(proof, paidAt);
-            historical.ApprovePayment(accountant.Id, paidAt);
+            var (payment, _) = historical.ApprovePayment(accountant.Id,
+                new PaymentDetails(historical.BalanceRemaining, PaymentMethod.Transfer, paidAt));
+            db.Add(payment!);
             db.Add(historical);
         }
 
         var paid = new RentCharge(contracts[0], month);
         paid.SubmitReceipt(proof, now.AddMinutes(-20));
-        paid.ApprovePayment(accountant.Id, now.AddMinutes(-5));
+        var (demoPayment, _) = paid.ApprovePayment(accountant.Id,
+            new PaymentDetails(paid.BalanceRemaining, PaymentMethod.Transfer, now.AddMinutes(-5)));
+        db.Add(demoPayment!);
         db.Add(paid);
 
         var underReview = new RentCharge(contracts[3], month);
@@ -128,9 +144,11 @@ public sealed class DbInitializer(RentaFlowDbContext db, TenantScope scope, IBus
         var overdue = new RentCharge(contracts[2], today.Day > 1 ? month : month.AddMonths(-1));
         overdue.ApplyLateFee(contracts[2].Terms.CalculateLateFee(overdue.BaseRentAmount), today);
         db.Add(overdue);
-        db.Add(new RentCharge(contracts[4], month));
+        var partial = new RentCharge(contracts[4], month);
+        var (advance, _) = partial.RecordPayment(accountant.Id, new PaymentDetails(3_000m, PaymentMethod.Cash, now));
+        db.AddRange(partial, advance!);
 
-        var document = new BillingDocument(organization, tenant1, paid, now);
+        var document = new BillingDocument(organization, tenant1, paid, now, [demoPayment!]);
         var stamp = await pac.StampAsync(document, ct);
         using var xml = new MemoryStream(stamp.Xml);
         using var receipt = new MemoryStream(pdf.Generate(document, stamp));

@@ -1,12 +1,17 @@
 import { Component, computed, input } from '@angular/core';
+import { ChargeStatus } from '../core/api.models';
+
+export const chargeStatuses: readonly ChargeStatus[] =
+  ['Pending', 'UnderReview', 'PartiallyPaid', 'Paid', 'Rejected', 'Overdue'];
 
 const states: Record<string, [string, string]> = {
   Available: ['Disponible', 'green'], Occupied: ['Ocupada', 'blue'], Maintenance: ['Mantenimiento', 'amber'],
   Active: ['Activo', 'green'], ExpiringSoon: ['Por vencer', 'amber'], Expired: ['Vencido', 'red'],
   Terminated: ['Terminado', 'gray'], Pending: ['Pendiente', 'amber'], UnderReview: ['En revisión', 'blue'],
   Paid: ['Pagado', 'green'], Rejected: ['Rechazado', 'red'], Overdue: ['Vencido', 'red'],
+  PartiallyPaid: ['Abono parcial', 'blue'],
   Unbilled: ['Sin timbrar', 'gray'], Requested: ['Solicitada', 'blue'], Stamped: ['Timbrada', 'green'],
-  Cancelled: ['Cancelada', 'red'], Created: ['Creación', 'green'], Updated: ['Actualización', 'blue'],
+  Cancelled: ['Cancelada', 'red'], Created: ['Creación', 'green'], Updated: ['Actualización', 'blue'], Deleted: ['Eliminación', 'red'],
   Admin: ['Administrador', 'green'], Accountant: ['Contabilidad', 'blue'], Tenant: ['Arrendatario', 'gray'],
 };
 

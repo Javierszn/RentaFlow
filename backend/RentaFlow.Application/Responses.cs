@@ -2,7 +2,8 @@ using RentaFlow.Domain;
 
 namespace RentaFlow.Application;
 
-public sealed record SessionView(Guid UserId, Guid OrganizationId, string FullName, string OrganizationName, UserRole Role);
+public sealed record SessionView(Guid UserId, Guid OrganizationId, string FullName, string OrganizationName, UserRole Role,
+    bool HasAvatar, bool TrackExpenses);
 
 public sealed record UserView(Guid Id, string Email, string FullName, UserRole Role, bool IsActive)
 {
@@ -33,23 +34,34 @@ public sealed record LeaseTenantView(Guid Id, Guid? UserId, string BusinessName,
 
 public sealed record ContractView(Guid Id, Guid UnitId, Guid LeaseTenantId, DateOnly StartDate, DateOnly EndDate,
     DateOnly? TerminatedOn, LeaseTerms Terms, ContractStatus Status, string RowVersion,
-    Guid PropertyId, string PropertyName, string UnitCode, string LeaseTenantName)
+    Guid PropertyId, string PropertyName, string UnitCode, string LeaseTenantName, Guid? RenewedFromId)
 {
     public static ContractView From(Contract contract, Unit unit, Property property, LeaseTenant tenant) =>
         new(contract.Id, contract.UnitId, contract.LeaseTenantId, contract.StartDate, contract.EndDate,
             contract.TerminatedOn, contract.Terms, contract.Status, Convert.ToBase64String(contract.RowVersion),
-            property.Id, property.Name, unit.Code, tenant.BusinessName);
+            property.Id, property.Name, unit.Code, tenant.BusinessName, contract.RenewedFromId);
 }
 
 public sealed record ChargeView(Guid Id, Guid ContractId, string BillingPeriod, DateOnly DueDate, decimal BaseRentAmount,
     decimal MaintenanceAmount, decimal LateFeeAmount, decimal TotalAmount, ChargeStatus Status,
-    DateTimeOffset? ReceiptUploadedAt, DateTimeOffset? PaidAt, Guid? ReviewedByUserId, string? RejectionReason, string RowVersion)
+    DateTimeOffset? ReceiptUploadedAt, DateTimeOffset? PaidAt, Guid? ReviewedByUserId, string? RejectionReason, string RowVersion,
+    decimal PaidAmount, decimal BalanceRemaining, DateTimeOffset? LastPaymentAt,
+    ChargeKind Kind, string Concept, string? Description)
 {
     public static ChargeView From(RentCharge charge) =>
         new(charge.Id, charge.ContractId, BillingMonth.From(charge.BillingPeriod).ToString(), charge.DueDate,
             charge.BaseRentAmount, charge.MaintenanceAmount, charge.LateFeeAmount, charge.TotalAmount, charge.Status,
             charge.ReceiptUploadedAt, charge.PaidAt, charge.ReviewedByUserId, charge.RejectionReason,
-            Convert.ToBase64String(charge.RowVersion));
+            Convert.ToBase64String(charge.RowVersion), charge.PaidAmount, charge.BalanceRemaining, charge.LastPaymentAt,
+            charge.Kind, charge.Concept, charge.Description);
+}
+
+public sealed record ChargePaymentView(Guid Id, Guid RentChargeId, decimal Amount, PaymentMethod Method, string? Reference,
+    string? Notes, DateTimeOffset PaidAt, Guid RecordedByUserId)
+{
+    public static ChargePaymentView From(ChargePayment payment) =>
+        new(payment.Id, payment.RentChargeId, payment.Amount, payment.Method, payment.Reference,
+            payment.Notes, payment.PaidAt, payment.RecordedByUserId);
 }
 
 public sealed record InvoiceView(Guid Id, Guid RentChargeId, Guid? FiscalUuid, string? Series, string? Folio,
@@ -71,7 +83,7 @@ public sealed record BillingCycleView(string BillingPeriod, int ChargesCreated, 
 public sealed record CollectionMonth(string Month, decimal CollectedAmount, decimal PendingAmount, decimal OverdueAmount);
 public sealed record DashboardView(string Month, decimal ExpectedMonthlyIncome, decimal CollectedAmount,
     decimal OverdueBalance, decimal OccupancyRate, int ExpiringContractsCount, int ExpiringContractsIn60Days,
-    IReadOnlyList<CollectionMonth> CollectionSeries);
+    IReadOnlyList<CollectionMonth> CollectionSeries, decimal? ExpensesTotal, decimal? NetIncome);
 
 public readonly record struct Page(int Number, int Size)
 {

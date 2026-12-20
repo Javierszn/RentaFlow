@@ -33,6 +33,7 @@ public sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentUse
 {
     public const string OrganizationClaim = "org";
     public const string RoleClaim = "role";
+    public const string SecurityStampClaim = "sst";
 
     private ClaimsPrincipal? Principal => accessor.HttpContext?.User.Identity?.IsAuthenticated == true
         ? accessor.HttpContext.User : null;
@@ -56,8 +57,10 @@ public sealed class JwtSessionValidator(RentaFlowDbContext db, TenantScope scope
             HttpCurrentUser.ReadRole(principal) is not { } role)
             return false;
         scope.UseOrganization(organizationId);
+        var stamp = HttpCurrentUser.Id(principal, HttpCurrentUser.SecurityStampClaim) ?? Guid.Empty;
         return await db.AnyAsync(db.Query<Organization>().Where(x => x.IsActive), ct) &&
-            await db.AnyAsync(db.Query<User>().Where(x => x.Id == userId && x.IsActive && x.Role == role), ct);
+            await db.AnyAsync(db.Query<User>().Where(x => x.Id == userId && x.IsActive && x.Role == role &&
+                x.SecurityStamp == stamp), ct);
     }
 }
 
@@ -107,7 +110,8 @@ public sealed class AuthService(IServiceScopeFactory scopes, ICurrentUserService
         }
 
         var user = await db.FirstAsync(db.Query<User>().Where(x => x.Id == previous.UserId && x.IsActive), ct);
-        if (!previous.IsUsable(now) || user is null || !await OrganizationIsActiveAsync(db, ct))
+        if (!previous.IsUsable(now) || user is null || previous.SecurityStamp != user.SecurityStamp ||
+            !await OrganizationIsActiveAsync(db, ct))
             return Error.Unauthorized;
 
         var (token, secret) = CreateRefresh(user, previous.FamilyId, previous.ExpiresAt);
@@ -163,7 +167,7 @@ public sealed class AuthService(IServiceScopeFactory scopes, ICurrentUserService
         DateTimeOffset expires)
     {
         var secret = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        return (new RefreshToken(user.OrganizationId, user.Id, familyId, Hash(secret), expires), secret);
+        return (new RefreshToken(user.OrganizationId, user.Id, familyId, Hash(secret), expires, user.SecurityStamp), secret);
     }
 
     private static string Hash(string token) => Convert.ToHexString(SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(token)));
@@ -184,7 +188,8 @@ public sealed class AuthService(IServiceScopeFactory scopes, ICurrentUserService
                 [JwtRegisteredClaimNames.Sub] = user.Id.ToString(),
                 [JwtRegisteredClaimNames.Jti] = Guid.NewGuid().ToString(),
                 [HttpCurrentUser.OrganizationClaim] = user.OrganizationId.ToString(),
-                [HttpCurrentUser.RoleClaim] = user.Role.ToString()
+                [HttpCurrentUser.RoleClaim] = user.Role.ToString(),
+                [HttpCurrentUser.SecurityStampClaim] = user.SecurityStamp.ToString()
             }
         });
         return new TokenResponse(token, jwt.AccessMinutes * 60, secret, refresh.ExpiresAt);

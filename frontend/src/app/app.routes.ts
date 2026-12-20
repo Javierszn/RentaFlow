@@ -1,5 +1,5 @@
 import { Routes } from '@angular/router';
-import { authGuard, guestGuard } from './core/auth.guard';
+import { authGuard, expensesEnabledGuard, guestGuard } from './core/auth.guard';
 import { roleGuard, STAFF } from './core/role.guard';
 
 export const routes: Routes = [
@@ -18,6 +18,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/contracts/contracts').then(m => m.ContractsPage) },
       { path: 'billing', title: 'Cobranza · RentaFlow', canActivate: [roleGuard], data: { roles: STAFF, label: 'Cobranza' },
         loadComponent: () => import('./features/billing/billing').then(m => m.BillingPage) },
+      { path: 'reports', title: 'Reportes · RentaFlow', canActivate: [roleGuard], data: { roles: STAFF, label: 'Reportes' },
+        loadComponent: () => import('./features/reports/reports').then(m => m.ReportsPage) },
+      { path: 'expenses', title: 'Gastos · RentaFlow', canActivate: [roleGuard, expensesEnabledGuard], data: { roles: STAFF, label: 'Gastos' },
+        loadComponent: () => import('./features/expenses/expenses').then(m => m.ExpensesPage) },
+      { path: 'profile', title: 'Mi perfil · RentaFlow', data: { label: 'Mi perfil' },
+        loadComponent: () => import('./features/profile/profile').then(m => m.ProfilePage) },
       { path: 'portal', title: 'Mi portal · RentaFlow', canActivate: [roleGuard], data: { roles: ['Tenant'], label: 'Mi portal' },
         loadComponent: () => import('./features/tenant-portal/portal').then(m => m.PortalPage) },
       { path: 'users', title: 'Usuarios · RentaFlow', canActivate: [roleGuard], data: { roles: ['Admin'], label: 'Usuarios' },
@@ -26,6 +32,7 @@ export const routes: Routes = [
         loadComponent: () => import('./features/audit/audit').then(m => m.AuditPage) },
     ],
   },
-  { path: '**', redirectTo: '' },
+  { path: '**', title: 'Página no encontrada · RentaFlow',
+    loadComponent: () => import('./features/not-found/not-found').then(m => m.NotFoundPage) },
 ];
 

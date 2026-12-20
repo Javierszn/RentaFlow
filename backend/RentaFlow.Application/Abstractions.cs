@@ -50,7 +50,7 @@ public interface IFileStorageService
 }
 
 public sealed record BillingDocument(Organization Organization, LeaseTenant Tenant, RentCharge Charge,
-    DateTimeOffset IssuedAt);
+    DateTimeOffset IssuedAt, IReadOnlyList<ChargePayment> Payments);
 public sealed record PacStamp(Guid Uuid, string Series, string Folio, byte[] Xml);
 
 public interface IPacBillingService
@@ -88,7 +88,9 @@ public interface IAppData
     Task<T?> FirstAsync<T>(IQueryable<T> query, CancellationToken ct);
     Task<bool> AnyAsync<T>(IQueryable<T> query, CancellationToken ct);
     void Add(Entity entity);
+    void Remove(Entity entity);
     Task<bool> TrySaveAsync(CancellationToken ct);
+    Task<bool> TrySaveInTransactionAsync(Func<CancellationToken, Task<bool>> operation, CancellationToken ct);
     void ResetTracking();
 }
 

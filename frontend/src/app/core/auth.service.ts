@@ -36,8 +36,17 @@ export class AuthService {
   readonly profile = computed(() => this.state()?.profile ?? null);
   readonly role = computed(() => this.profile()?.role);
   readonly accessToken = computed(() => this.state()?.token.accessToken);
+  private readonly avatarVersion = signal(0);
+  readonly avatarRevision = this.avatarVersion.asReadonly();
 
   get epoch(): number { return this.generation; }
+
+  updateProfile(patch: Partial<Pick<SessionView, 'fullName' | 'organizationName' | 'hasAvatar' | 'trackExpenses'>>): void {
+    const value = this.state();
+    if (!value?.profile) return;
+    this.set({ ...value, profile: { ...value.profile, ...patch } });
+    if (patch.hasAvatar !== undefined) this.avatarVersion.update(version => version + 1);
+  }
 
   login(input: LoginRequest): Observable<SessionView> {
     const options = { context: new HttpContext().set(SKIP_AUTH, true).set(SILENT_ERROR, true) };

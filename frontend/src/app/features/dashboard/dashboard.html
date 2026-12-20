@@ -19,10 +19,11 @@
   }
   <div class="filter-actions">
     <button class="btn btn-secondary" type="button" [disabled]="exporting()" (click)="exportCut()" title="Corte de toda la organización">
-      <rf-icon name="ArrowDownToLine" [size]="16" />Exportar corte CSV
+      <rf-icon [name]="exporting() ? 'LoaderCircle' : 'ArrowDownToLine'" [class.animate-spin]="exporting()" [size]="16" />
+      {{ exporting() ? 'Exportando…' : 'Exportar corte CSV' }}
     </button>
     @if (isAdmin()) {
-      <button class="btn btn-primary" type="button" (click)="showCycle.set(true)"><rf-icon name="Plus" [size]="17" />Generar cargos del mes</button>
+      <button class="btn btn-primary" type="button" (click)="cycleError.set(''); showCycle.set(true)"><rf-icon name="Plus" [size]="17" />Generar cargos del mes</button>
     }
   </div>
 </div>
@@ -34,6 +35,12 @@
     <rf-kpi label="Cartera vencida" [value]="totals.overdueBalance | mxn" note="Saldo impago fuera de plazo" icon="Clock3" tone="amber" />
     <rf-kpi label="Ocupación" [value]="(totals.occupancyRate | number:'1.0-2':'en-US') + '%'" note="Sobre unidades rentables" icon="Building2" tone="blue" />
   </div>
+  @if (totals.expensesTotal !== null && totals.netIncome !== null) {
+    <section class="grid grid-cols-2 gap-3 mb-5" aria-label="Gastos y utilidad">
+      <rf-kpi label="Gastos del periodo" [value]="totals.expensesTotal | mxn" note="Egresos registrados" icon="Receipt" tone="amber" />
+      <rf-kpi label="Utilidad neta" [value]="totals.netIncome | mxn" note="Cobrado − gastos" icon="Banknote" tone="mint" />
+    </section>
+  }
   <div class="dashboard-panels">
     <section class="panel min-w-0" aria-labelledby="collection">
       <header class="panel-head"><div><h2 id="collection">Histórico de cobranza</h2><p>Últimos seis periodos · MXN</p></div></header>
@@ -78,6 +85,6 @@
 }
 @if (showCycle()) {
   <rf-confirm title="Generar cargos del mes" message="Se crearán los cargos que falten del mes actual y se actualizarán los vencidos de la organización." action="Ejecutar ciclo"
-    [busy]="running()" (closed)="showCycle.set(false)" (confirmed)="runCycle()" />
+    [busy]="running()" [error]="cycleError()" (closed)="showCycle.set(false)" (confirmed)="runCycle()" />
 }
 

@@ -33,6 +33,7 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
     public Task<T?> FirstAsync<T>(IQueryable<T> query, CancellationToken ct) => query.FirstOrDefaultAsync(ct);
     public Task<bool> AnyAsync<T>(IQueryable<T> query, CancellationToken ct) => query.AnyAsync(ct);
     void IAppData.Add(Entity entity) => Add(entity);
+    void IAppData.Remove(Entity entity) => Remove(entity);
     public void ResetTracking() => ChangeTracker.Clear();
 
     public async Task<bool> TrySaveAsync(CancellationToken ct)
@@ -52,6 +53,15 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
         }
     }
 
+    public async Task<bool> TrySaveInTransactionAsync(Func<CancellationToken, Task<bool>> operation, CancellationToken ct)
+    {
+        await using var transaction = await Database.BeginTransactionAsync(ct);
+        if (!await operation(ct))
+            return false;
+        await transaction.CommitAsync(ct);
+        return true;
+    }
+
     internal Task<List<Guid>> ActiveOrganizationIdsAsync(CancellationToken ct) =>
         Set<Organization>().IgnoreQueryFilters().AsNoTracking().Where(x => x.IsActive)
             .Select(x => x.Id).ToListAsync(ct);
@@ -67,12 +77,15 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
         org.Property(x => x.Id).ValueGeneratedNever();
         org.Property(x => x.Name).HasMaxLength(200);
         org.Property(x => x.TaxId).HasMaxLength(13);
+        org.Property(x => x.TrackExpenses).HasDefaultValue(false);
         org.HasQueryFilter(x => x.Id == OrganizationId);
 
         var user = Tenant<User>(model, "Users");
         user.Property(x => x.Email).HasMaxLength(254);
         user.Property(x => x.PasswordHash).HasMaxLength(128);
         user.Property(x => x.FullName).HasMaxLength(150);
+        user.Property(x => x.AvatarFileKey).HasMaxLength(40);
+        RowVersion(user.Property(x => x.RowVersion));
         user.HasIndex(x => new { x.OrganizationId, x.Email }).IsUnique();
 
         var tokens = Tenant<RefreshToken>(model, "RefreshTokens");
@@ -112,6 +125,8 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
         RowVersion(contracts.Property(x => x.RowVersion));
         Relate<Contract, Unit>(contracts, x => new { x.OrganizationId, x.UnitId });
         Relate<Contract, LeaseTenant>(contracts, x => new { x.OrganizationId, x.LeaseTenantId });
+        Relate<Contract, Contract>(contracts, x => new { x.OrganizationId, x.RenewedFromId });
+        contracts.HasIndex(x => new { x.OrganizationId, x.RenewedFromId }).IsUnique().HasFilter("[RenewedFromId] IS NOT NULL");
         contracts.HasIndex(x => new { x.OrganizationId, x.UnitId }, "UX_Contracts_ReservedUnit")
             .IsUnique().HasFilter("[Status] IN (0, 1)");
         contracts.ToTable(x =>
@@ -123,14 +138,35 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
         var charges = Tenant<RentCharge>(model, "RentCharges");
         charges.Property(x => x.ReceiptFileKey).HasMaxLength(40);
         charges.Property(x => x.RejectionReason).HasMaxLength(500);
+        charges.Property(x => x.Kind).HasDefaultValue(ChargeKind.MonthlyRent);
+        charges.Property(x => x.Concept).HasMaxLength(120).HasDefaultValue(RentCharge.MonthlyConcept);
+        charges.Property(x => x.Description).HasMaxLength(400);
         Money(charges.Property(x => x.BaseRentAmount), charges.Property(x => x.MaintenanceAmount),
-            charges.Property(x => x.LateFeeAmount), charges.Property(x => x.TotalAmount));
+            charges.Property(x => x.LateFeeAmount), charges.Property(x => x.TotalAmount),
+            charges.Property(x => x.PaidAmount));
+        charges.Property(x => x.PaidAmount).HasDefaultValue(0m);
         RowVersion(charges.Property(x => x.RowVersion));
         Relate<RentCharge, Contract>(charges, x => new { x.OrganizationId, x.ContractId });
         Relate<RentCharge, User>(charges, x => new { x.OrganizationId, x.ReviewedByUserId });
-        charges.HasIndex(x => new { x.ContractId, x.BillingPeriod }).IsUnique();
+        charges.HasIndex(x => new { x.ContractId, x.BillingPeriod }).IsUnique()
+            .HasFilter(Database.IsSqlServer() ? "[Kind] = 0" : "Kind = 0");
         charges.HasIndex(x => new { x.OrganizationId, x.BillingPeriod });
         charges.HasIndex(x => new { x.OrganizationId, x.Status, x.DueDate });
+        charges.HasIndex(x => new { x.OrganizationId, x.DueDate });
+        charges.HasIndex(x => new { x.OrganizationId, x.LastPaymentAt });
+
+        var payments = Tenant<ChargePayment>(model, "ChargePayments");
+        payments.Property(x => x.Reference).HasMaxLength(100);
+        payments.Property(x => x.Notes).HasMaxLength(300);
+        Money(payments.Property(x => x.Amount));
+        Relate<ChargePayment, RentCharge>(payments, x => new { x.OrganizationId, x.RentChargeId });
+        Relate<ChargePayment, User>(payments, x => new { x.OrganizationId, x.RecordedByUserId });
+        payments.HasIndex(x => new { x.OrganizationId, x.RentChargeId, x.PaidAt });
+        if (!Database.IsSqlServer())
+        {
+            charges.Property(x => x.LastPaymentAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+            payments.Property(x => x.PaidAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+        }
 
         var invoices = Tenant<Invoice>(model, "Invoices");
         invoices.Property(x => x.Series).HasMaxLength(12);
@@ -139,6 +175,16 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
         invoices.Property(x => x.PdfFileKey).HasMaxLength(40);
         Relate<Invoice, RentCharge>(invoices, x => new { x.OrganizationId, x.RentChargeId });
         invoices.HasIndex(x => new { x.OrganizationId, x.RentChargeId }).IsUnique();
+
+        var expenses = Tenant<Expense>(model, "Expenses");
+        expenses.Property(x => x.Description).HasMaxLength(250);
+        expenses.Property(x => x.Reference).HasMaxLength(100);
+        Money(expenses.Property(x => x.Amount));
+        Relate<Expense, Property>(expenses, x => new { x.OrganizationId, x.PropertyId });
+        Relate<Expense, User>(expenses, x => new { x.OrganizationId, x.RecordedByUserId });
+        expenses.HasIndex(x => new { x.OrganizationId, x.ExpenseDate });
+        if (!Database.IsSqlServer())
+            expenses.Property(x => x.CreatedAt).HasConversion<DateTimeOffsetToBinaryConverter>();
 
         var audit = Tenant<AuditLog>(model, "AuditLogs");
         audit.Property(x => x.EntityName).HasMaxLength(32);

@@ -5,9 +5,12 @@ import { RouterOutlet, provideRouter, withInMemoryScrolling } from '@angular/rou
 import { routes } from './app/app.routes';
 import { authInterceptor } from './app/core/auth.interceptor';
 import { errorInterceptor } from './app/core/error.interceptor';
-import { ToastOutlet } from './app/shared/toast';
+import { ToastOutlet } from './app/shared/toast-outlet';
 
-@Component({ selector: 'rf-root', imports: [RouterOutlet, ToastOutlet], template: '<router-outlet /><rf-toasts />' })
+@Component({
+  selector: 'rf-root', imports: [RouterOutlet, ToastOutlet],
+  template: '<router-outlet />@defer (on immediate) { <rf-toasts /> }',
+})
 class App {}
 
 void bootstrapApplication(App, { providers: [

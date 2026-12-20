@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using RentaFlow.Application;
 using RentaFlow.Domain;
 
@@ -14,6 +15,7 @@ internal static class Endpoints
         MapContracts(api);
         MapCharges(api);
         MapReporting(api);
+        api.MapWorkspace();
     }
 
     private static void MapIdentity(RouteGroupBuilder api)
@@ -33,7 +35,8 @@ internal static class Endpoints
             var user = await data.FirstAsync(data.Query<User>().Where(x => x.Id == actor.UserId && x.IsActive), ct);
             var organization = await data.FirstAsync(data.Query<Organization>().Where(x => x.IsActive), ct);
             return user is not null && organization is not null
-                ? Results.Ok(new SessionView(user.Id, organization.Id, user.FullName, organization.Name, user.Role))
+                ? Results.Ok(new SessionView(user.Id, organization.Id, user.FullName, organization.Name, user.Role,
+                    user.AvatarFileKey is not null, organization.TrackExpenses))
                 : ApiSupport.ToProblem(Error.Unauthorized);
         }).RequireAuthorization(Policies.Member).Produces<SessionView>();
 
@@ -107,12 +110,16 @@ internal static class Endpoints
         contracts.MapPost("/{id:guid}/terminate", async (Guid id, ContractService service, CancellationToken ct) =>
                 (await service.TerminateAsync(id, ct)).ToHttp())
             .RequireAuthorization(Policies.Admin).Produces<ContractView>();
+        contracts.MapPost("/{id:guid}/renew", async (Guid id, RenewContractRequest input, ContractService service, CancellationToken ct) =>
+                (await service.RenewAsync(id, input, ct)).ToHttp(value => Results.Created($"/api/contracts/{value.Id}", value)))
+            .RequireAuthorization(Policies.Admin).Validate<RenewContractRequest>().Produces<ContractView>(201);
     }
 
     private static void MapCharges(RouteGroupBuilder api)
     {
         var charges = api.MapGroup("/charges").WithTags("Cargos").RequireAuthorization(Policies.Member);
-        charges.MapGet("", async (string? month, Guid? contractId, ChargeService service, int? page, int? size, CancellationToken ct) =>
+        charges.MapGet("", async (string? month, Guid? contractId, [AsParameters] ChargeQuery query,
+            ChargeService service, int? page, int? size, CancellationToken ct) =>
         {
             BillingMonth? period = null;
             if (month is not null)
@@ -121,10 +128,19 @@ internal static class Endpoints
                     return ApiSupport.BadMonth();
                 period = parsed;
             }
-            return Results.Ok(await service.ListAsync(period, contractId, Page.Create(page, size), ct));
+            var filter = query.ToFilter();
+            return filter.Succeeded
+                ? Results.Ok(await service.ListAsync(period, contractId, filter.Value, Page.Create(page, size), ct))
+                : ApiSupport.ToProblem(filter.Error!);
         }).Produces<ChargeView[]>();
         charges.MapGet("/{id:guid}", async (Guid id, ChargeService service, CancellationToken ct) =>
             (await service.GetAsync(id, ct)).ToHttp()).Produces<ChargeView>();
+        charges.MapPost("/extraordinary", async (ExtraordinaryChargeRequest input, ChargeService service, CancellationToken ct) =>
+                (await service.CreateExtraordinaryAsync(input, ct)).ToHttp(value => Results.Created($"/api/charges/{value.Id}", value)))
+            .RequireAuthorization(Policies.Staff).Validate<ExtraordinaryChargeRequest>().Produces<ChargeView>(201);
+        charges.MapPost("/{id:guid}/late-fee", async (Guid id, ManualLateFeeRequest input, ChargeService service, CancellationToken ct) =>
+                (await service.ApplyManualLateFeeAsync(id, input, ct)).ToHttp())
+            .RequireAuthorization(Policies.Staff).Validate<ManualLateFeeRequest>().Produces<ChargeView>();
 
         charges.MapPost("/{id:guid}/receipt", async (Guid id, IFormFile file, ChargeService service, CancellationToken ct) =>
         {
@@ -133,12 +149,20 @@ internal static class Endpoints
         }).DisableAntiforgery().RequireRateLimiting(Policies.UploadRate).Produces<ChargeView>();
         charges.MapGet("/{id:guid}/receipt", async (Guid id, ChargeService service, CancellationToken ct) =>
             (await service.GetReceiptAsync(id, ct)).ToHttp(ApiSupport.File)).Produces<FileResult>(contentType: "application/octet-stream");
-        charges.MapPost("/{id:guid}/approve", async (Guid id, ChargeService service, CancellationToken ct) =>
-                (await service.ReviewAsync(id, null, ct)).ToHttp())
-            .RequireAuthorization(Policies.Staff).Produces<ChargeView>();
+        charges.MapPost("/{id:guid}/approve", async (Guid id,
+                [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] ApprovePaymentRequest? input,
+                ChargeService service, CancellationToken ct) =>
+                (await service.ApproveAsync(id, input ?? new ApprovePaymentRequest(), ct)).ToHttp())
+            .RequireAuthorization(Policies.Staff).Validate<ApprovePaymentRequest>().Produces<ChargeView>();
         charges.MapPost("/{id:guid}/reject", async (Guid id, RejectPaymentRequest input, ChargeService service, CancellationToken ct) =>
-                (await service.ReviewAsync(id, input.Reason, ct)).ToHttp())
+                (await service.RejectAsync(id, input.Reason, ct)).ToHttp())
             .RequireAuthorization(Policies.Staff).Validate<RejectPaymentRequest>().Produces<ChargeView>();
+        charges.MapPost("/{id:guid}/payments", async (Guid id, RecordPaymentRequest input, ChargeService service, CancellationToken ct) =>
+                (await service.RecordPaymentAsync(id, input, ct)).ToHttp())
+            .RequireAuthorization(Policies.Staff).Validate<RecordPaymentRequest>().Produces<ChargeView>();
+        charges.MapGet("/{id:guid}/payments", async (Guid id, ChargeService service, CancellationToken ct) =>
+                (await service.GetPaymentsAsync(id, ct)).ToHttp())
+            .RequireAuthorization(Policies.Staff).Produces<ChargePaymentView[]>();
         charges.MapGet("/{id:guid}/payment-receipt", async (Guid id, ChargeService service, CancellationToken ct) =>
             (await service.GetPaymentPdfAsync(id, ct)).ToHttp(ApiSupport.File)).Produces<FileResult>(contentType: "application/pdf");
         charges.MapPost("/{id:guid}/invoice", async (Guid id, ChargeService service, CancellationToken ct) =>
@@ -169,6 +193,34 @@ internal static class Endpoints
                     ? ApiSupport.File(await service.MonthlyCutAsync(period, ct))
                     : ApiSupport.BadMonth())
             .RequireAuthorization(Policies.Staff).WithTags("Reportes").Produces<FileResult>(contentType: "text/csv");
+
+        var reports = api.MapGroup("/reports/charges").RequireAuthorization(Policies.Staff).WithTags("Reportes");
+        reports.MapGet("", async ([AsParameters] ChargeQuery query, int? page, int? size,
+            ReportingService service, CancellationToken ct) =>
+        {
+            var filter = query.ToFilter();
+            if (!filter.Succeeded)
+                return ApiSupport.ToProblem(filter.Error!);
+            Page? paging = page is null && size is null ? null : Page.Create(page, size);
+            return (await service.ChargesAsync(filter.Value, paging, ct)).ToHttp();
+        }).Produces<ChargeReportView>();
+        reports.MapGet("/export", async ([AsParameters] ChargeQuery query, string? format,
+            ReportingService service, CancellationToken ct) =>
+        {
+            var filter = query.ToFilter();
+            if (!filter.Succeeded)
+                return ApiSupport.ToProblem(filter.Error!);
+            var output = format?.ToLowerInvariant() switch
+            {
+                "csv" => ChargeReportFormat.Csv,
+                "xlsx" => ChargeReportFormat.Xlsx,
+                "pdf" => ChargeReportFormat.Pdf,
+                _ => (ChargeReportFormat?)null
+            };
+            return output is { } supported
+                ? (await service.ExportChargesAsync(filter.Value, supported, ct)).ToHttp(ApiSupport.File)
+                : ApiSupport.ToProblem(Error.Invalid("report.format", "Elige csv, xlsx o pdf."));
+        }).Produces<FileResult>(contentType: "application/octet-stream");
         api.MapGet("/audit", async (Guid? entityId, int? page, int? size, ReportingService service, CancellationToken ct) =>
                 Results.Ok(await service.AuditAsync(entityId, Page.Create(page, size), ct)))
             .RequireAuthorization(Policies.Admin).WithTags("Auditoría").Produces<AuditView[]>();

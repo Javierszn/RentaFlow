@@ -21,12 +21,13 @@ public sealed class Contract : TenantEntity
     private Contract() { }
 
     public Contract(Guid organizationId, Guid unitId, Guid leaseTenantId, DateOnly startDate,
-        DateOnly endDate, LeaseTerms terms, DateOnly today) : base(organizationId)
+        DateOnly endDate, LeaseTerms terms, DateOnly today, Guid? renewedFromId = null) : base(organizationId)
     {
         if (endDate < startDate || !terms.IsValid)
             throw new DomainInvariantException("Las fechas o condiciones del contrato son inválidas.");
         UnitId = unitId;
         LeaseTenantId = leaseTenantId;
+        RenewedFromId = renewedFromId;
         StartDate = startDate;
         EndDate = endDate;
         SetTerms(terms);
@@ -35,6 +36,7 @@ public sealed class Contract : TenantEntity
 
     public Guid UnitId { get; private set; }
     public Guid LeaseTenantId { get; private set; }
+    public Guid? RenewedFromId { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
     public DateOnly? TerminatedOn { get; private set; }
@@ -56,8 +58,11 @@ public sealed class Contract : TenantEntity
     public bool Overlaps(Guid unitId, DateOnly start, DateOnly end) =>
         UnitId == unitId && StartDate <= EffectiveEnd && start <= EffectiveEnd && end >= StartDate;
 
-    public bool IsBillable(BillingMonth month) =>
-        ReservesUnit && StartDate <= month.LastDay && EndDate >= month.FirstDay;
+    public bool IsBillable(BillingMonth month) => ReservesUnit && Covers(month);
+
+    public bool StartsWithBilledPeriod(IReadOnlySet<Guid> coveredContracts, IReadOnlySet<Guid> billedContracts,
+        BillingMonth month) => RenewedFromId is { } prior && BillingMonth.From(StartDate) == month &&
+        (coveredContracts.Contains(prior) || billedContracts.Contains(prior));
 
     public bool Covers(BillingMonth month) =>
         StartDate <= EffectiveEnd && StartDate <= month.LastDay && EffectiveEnd >= month.FirstDay;
@@ -90,6 +95,16 @@ public sealed class Contract : TenantEntity
         return null;
     }
 
+    public DomainError? CloseForRenewal(DateOnly nextStart, DateOnly today)
+    {
+        if (!ReservesUnit || nextStart < today || nextStart <= StartDate)
+            return new("contract.renewal", "La renovación no puede comenzar antes de hoy ni del inicio del contrato anterior.");
+        var lastDay = nextStart.AddDays(-1);
+        TerminatedOn = lastDay < EndDate ? lastDay : EndDate;
+        Status = ContractStatus.Terminated;
+        return null;
+    }
+
     private void SetTerms(LeaseTerms terms) =>
         (MonthlyRent, MaintenanceFee, PaymentDueDay, LateFeeType, LateFeeValue, SecurityDeposit) =
         (terms.MonthlyRent, terms.MaintenanceFee, terms.PaymentDueDay, terms.LateFeeType,
@@ -98,6 +113,7 @@ public sealed class Contract : TenantEntity
 
 public sealed class RentCharge : TenantEntity
 {
+    public const string MonthlyConcept = "Renta mensual";
     private RentCharge() { }
 
     public RentCharge(Contract contract, BillingMonth month) : base(contract.OrganizationId)
@@ -113,23 +129,48 @@ public sealed class RentCharge : TenantEntity
     }
 
     public Guid ContractId { get; private set; }
+    public ChargeKind Kind { get; private set; }
+    public string Concept { get; private set; } = MonthlyConcept;
+    public string? Description { get; private set; }
     public DateOnly BillingPeriod { get; private set; }
     public DateOnly DueDate { get; private set; }
     public decimal BaseRentAmount { get; private set; }
     public decimal MaintenanceAmount { get; private set; }
     public decimal LateFeeAmount { get; private set; }
     public decimal TotalAmount { get; private set; }
+    public decimal PaidAmount { get; private set; }
+    public decimal BalanceRemaining => TotalAmount - PaidAmount;
     public ChargeStatus Status { get; private set; }
     public string? ReceiptFileKey { get; private set; }
     public DateTimeOffset? ReceiptUploadedAt { get; private set; }
     public DateTimeOffset? PaidAt { get; private set; }
+    public DateTimeOffset? LastPaymentAt { get; private set; }
     public Guid? ReviewedByUserId { get; private set; }
     public string? RejectionReason { get; private set; }
 
     [Timestamp]
     public byte[] RowVersion { get; private set; } = [];
 
-    public bool CanSubmitReceipt => Status is ChargeStatus.Pending or ChargeStatus.Overdue or ChargeStatus.Rejected;
+    public bool CanSubmitReceipt =>
+        Status is ChargeStatus.Pending or ChargeStatus.Overdue or ChargeStatus.Rejected or ChargeStatus.PartiallyPaid;
+
+    public static RentCharge Extraordinary(Contract contract, BillingMonth period, DateOnly dueDate,
+        string concept, string? description, decimal amount)
+    {
+        if (string.IsNullOrWhiteSpace(concept) || concept.Length > 120 || description?.Length > 400 ||
+            amount <= 0 || !Mxn.IsAmount(amount))
+            throw new DomainInvariantException("Los datos del cargo extraordinario son inválidos.");
+        return new RentCharge(contract, period)
+        {
+            Kind = ChargeKind.Extraordinary,
+            Concept = concept.Trim(),
+            Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim(),
+            DueDate = dueDate,
+            BaseRentAmount = 0,
+            MaintenanceAmount = 0,
+            TotalAmount = amount,
+        };
+    }
 
     public DomainError? SubmitReceipt(string fileKey, DateTimeOffset now)
     {
@@ -143,14 +184,42 @@ public sealed class RentCharge : TenantEntity
         return null;
     }
 
-    public DomainError? ApprovePayment(Guid userId, DateTimeOffset now)
+    public (ChargePayment? Payment, DomainError? Error) ApprovePayment(Guid userId, PaymentDetails details)
     {
-        if (Status != ChargeStatus.UnderReview || ReceiptFileKey is null || userId == Guid.Empty)
-            return new("charge.approve", "Solo se puede aprobar un cargo en revisión con comprobante.");
-        ReviewedByUserId = userId;
-        PaidAt = now;
-        Status = ChargeStatus.Paid;
-        return null;
+        if (Status != ChargeStatus.UnderReview || ReceiptFileKey is null)
+            return (null, new("charge.approve", "Solo se puede aprobar un cargo en revisión con comprobante."));
+
+        var result = RecordPayment(userId, details);
+        if (result.Payment is not null)
+            ReviewedByUserId = userId;
+        return result;
+    }
+
+    public (ChargePayment? Payment, DomainError? Error) RecordPayment(Guid userId, PaymentDetails details)
+    {
+        if (Status == ChargeStatus.Paid)
+            return (null, new("charge.paid", "El cargo ya está liquidado."));
+        if (userId == Guid.Empty || !PaymentDetails.IsValidAmount(details.Amount) || !Enum.IsDefined(details.Method) ||
+            details.Reference?.Length > 100 || details.Notes?.Length > 300)
+            return (null, new("payment.details", "Los datos del pago son inválidos."));
+        if (details.Amount > BalanceRemaining)
+            return (null, new("payment.balance", "El pago supera el saldo pendiente del cargo."));
+
+        var payment = new ChargePayment(this, details, userId);
+        PaidAmount += payment.Amount;
+        RejectionReason = null;
+        if (LastPaymentAt is null || payment.PaidAt > LastPaymentAt)
+            LastPaymentAt = payment.PaidAt;
+        if (BalanceRemaining == 0)
+        {
+            Status = ChargeStatus.Paid;
+            PaidAt = LastPaymentAt;
+        }
+        else
+        {
+            Status = ChargeStatus.PartiallyPaid;
+        }
+        return (payment, null);
     }
 
     public DomainError? RejectPayment(Guid userId, string reason)
@@ -169,8 +238,19 @@ public sealed class RentCharge : TenantEntity
         if (Status != ChargeStatus.Pending || DueDate >= today || !Mxn.IsAmount(amount))
             return new("charge.late_fee", "La mora requiere un cargo pendiente con fecha de pago vencida.");
         LateFeeAmount = amount;
-        TotalAmount = BaseRentAmount + MaintenanceAmount + amount;
+        TotalAmount += amount;
         Status = ChargeStatus.Overdue;
+        return null;
+    }
+
+    public DomainError? ApplyManualLateFee(decimal amount, DateOnly today)
+    {
+        if (!CanSubmitReceipt || DueDate >= today || LateFeeAmount > 0 || amount <= 0 || !Mxn.IsAmount(amount))
+            return new("charge.late_fee", "La mora manual requiere saldo vencido, sin revisión ni mora previa.");
+        LateFeeAmount = amount;
+        TotalAmount += amount;
+        if (Status == ChargeStatus.Pending)
+            Status = ChargeStatus.Overdue;
         return null;
     }
 }

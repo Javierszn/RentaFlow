@@ -104,6 +104,7 @@ builder.Services.AddRateLimiter(options =>
         FixedWindow(ClientPartition(context), 240));
     options.AddPolicy(Policies.AuthRate, context => FixedWindow(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", 20));
     options.AddPolicy(Policies.UploadRate, context => FixedWindow(ClientPartition(context), 20));
+    options.AddPolicy(Policies.AssistantRate, context => FixedWindow(ClientPartition(context), 12));
 });
 
 builder.Services.AddEndpointsApiExplorer();

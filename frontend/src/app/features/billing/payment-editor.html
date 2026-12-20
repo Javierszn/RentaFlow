@@ -1,0 +1,31 @@
+<rf-modal title="Registrar pago" [description]="name() + ' · ' + (charge().billingPeriod | period)"
+  [busy]="busy()" (closed)="closed.emit()">
+  <p class="dialog-inline-info mb-4">Saldo pendiente <strong>{{ charge().balanceRemaining | mxn }}</strong></p>
+  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    <div class="field-grid">
+      <label class="field">Monto (MXN)
+        <input type="number" formControlName="amount" min="0.01" [max]="charge().balanceRemaining" step="0.01" required />
+      </label>
+      <label class="field">Método
+        <select formControlName="method">
+          @for (method of methods; track method.value) { <option [value]="method.value">{{ method.label }}</option> }
+        </select>
+      </label>
+      <label class="field">Fecha de pago
+        <input type="date" formControlName="paidOn" min="1900-01-01" [max]="today" required />
+      </label>
+      <label class="field">Referencia bancaria
+        <input type="text" formControlName="reference" maxlength="100" placeholder="Opcional" />
+      </label>
+      <label class="field span-2">Notas
+        <textarea formControlName="notes" rows="3" maxlength="300" placeholder="Opcional"></textarea>
+      </label>
+    </div>
+    @if (error()) { <p class="form-alert mt-3" role="alert">{{ error() }}</p> }
+    <div class="dialog-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="closed.emit()">Cancelar</button>
+      <button class="btn btn-primary" type="submit" [disabled]="busy() || conflict()">{{ busy() ? 'Registrando…' : 'Registrar pago' }}</button>
+    </div>
+  </form>
+</rf-modal>
+

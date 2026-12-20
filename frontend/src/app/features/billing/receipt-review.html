@@ -1,6 +1,6 @@
 <rf-modal title="Revisión de comprobante" [description]="title()" [wide]="true" [busy]="busy()" (closed)="closed.emit()">
   <div class="flex items-center justify-between gap-3 mb-3">
-    <div><p class="text-sm font-extrabold">{{ charge().totalAmount | mxn }}</p><p class="text-xs text-muted">{{ charge().billingPeriod | period }}</p></div>
+    <div><p class="text-sm font-extrabold">Saldo {{ charge().balanceRemaining | mxn }}</p><p class="text-xs text-muted">{{ charge().billingPeriod | period }}</p></div>
     @if (file()) { <button type="button" class="btn btn-secondary" (click)="downloadFile()"><rf-icon name="ArrowDownToLine" [size]="16" />Descargar comprobante</button> }
   </div>
   @if (failure()) {
@@ -27,7 +27,19 @@
     @if (action() === 'reject') {
       <label class="field mt-4">Motivo de rechazo<textarea [formControl]="reason" rows="3" maxlength="500" placeholder="Indica qué debe corregir el arrendatario"></textarea></label>
     }
-    @if (action() === 'approve') { <p class="dialog-inline-info mt-3">Confirma que el abono coincide con el importe del cargo.</p> }
+    @if (action() === 'approve') {
+      <div class="field-grid mt-4">
+        <label class="field">Monto confirmado (MXN)
+          <input type="number" [formControl]="amount" min="0.01" [max]="charge().balanceRemaining" step="0.01" required />
+        </label>
+        <label class="field">Método
+          <select [formControl]="method">
+            @for (option of methods; track option.value) { <option [value]="option.value">{{ option.label }}</option> }
+          </select>
+        </label>
+        <label class="field span-2">Referencia <input [formControl]="reference" maxlength="100" placeholder="Opcional" /></label>
+      </div>
+    }
     <div class="dialog-actions">
       @if (action()) {
         <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="action.set(null); note.set('')">Volver</button>
@@ -36,7 +48,7 @@
         </button>
       } @else {
         <button class="btn btn-danger" type="button" [disabled]="!file() || loading()" (click)="action.set('reject')">Rechazar con motivo</button>
-        <button class="btn btn-primary" type="button" [disabled]="!file() || loading()" (click)="action.set('approve')"><rf-icon name="Check" [size]="17" />Aprobar pago</button>
+        <button class="btn btn-primary" type="button" [disabled]="!file() || loading()" (click)="startApproval()"><rf-icon name="Check" [size]="17" />Aprobar pago</button>
       }
     </div>
   }

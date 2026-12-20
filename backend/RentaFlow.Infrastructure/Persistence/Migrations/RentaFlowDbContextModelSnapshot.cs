@@ -65,6 +65,47 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.ToTable("AuditLogs", (string)null);
                 });
 
+            modelBuilder.Entity("RentaFlow.Domain.ChargePayment", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Method")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTimeOffset>("PaidAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<Guid>("RentChargeId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "RecordedByUserId");
+
+                    b.HasIndex("OrganizationId", "RentChargeId", "PaidAt");
+
+                    b.ToTable("ChargePayments", (string)null);
+                });
+
             modelBuilder.Entity("RentaFlow.Domain.Contract", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -97,6 +138,9 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.Property<int>("PaymentDueDay")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("RenewedFromId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -123,6 +167,10 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("OrganizationId", "LeaseTenantId");
 
+                    b.HasIndex("OrganizationId", "RenewedFromId")
+                        .IsUnique()
+                        .HasFilter("[RenewedFromId] IS NOT NULL");
+
                     b.HasIndex(new[] { "OrganizationId", "UnitId" }, "UX_Contracts_ReservedUnit")
                         .IsUnique()
                         .HasFilter("[Status] IN (0, 1)");
@@ -133,6 +181,53 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Contracts_DueDay", "[PaymentDueDay] BETWEEN 1 AND 28");
                         });
+                });
+
+            modelBuilder.Entity("RentaFlow.Domain.Expense", b =>
+                {
+                    b.Property<Guid>("OrganizationId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("Category")
+                        .HasColumnType("int");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateOnly>("ExpenseDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid?>("PropertyId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("RecordedByUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("OrganizationId", "Id");
+
+                    b.HasIndex("OrganizationId", "ExpenseDate");
+
+                    b.HasIndex("OrganizationId", "PropertyId");
+
+                    b.HasIndex("OrganizationId", "RecordedByUserId");
+
+                    b.ToTable("Expenses", (string)null);
                 });
 
             modelBuilder.Entity("RentaFlow.Domain.Invoice", b =>
@@ -253,6 +348,11 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                         .HasMaxLength(13)
                         .HasColumnType("nvarchar(13)");
 
+                    b.Property<bool>("TrackExpenses")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.HasKey("Id");
 
                     b.ToTable("Organizations", (string)null);
@@ -318,6 +418,9 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.Property<Guid>("SecurityStamp")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -353,11 +456,30 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("BillingPeriod")
                         .HasColumnType("date");
 
+                    b.Property<string>("Concept")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)")
+                        .HasDefaultValue("Renta mensual");
+
                     b.Property<Guid>("ContractId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<DateOnly>("DueDate")
                         .HasColumnType("date");
+
+                    b.Property<int>("Kind")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTimeOffset?>("LastPaymentAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<decimal>("LateFeeAmount")
                         .HasPrecision(18, 2)
@@ -366,6 +488,12 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.Property<decimal>("MaintenanceAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("PaidAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<DateTimeOffset?>("PaidAt")
                         .HasColumnType("datetimeoffset");
@@ -400,11 +528,16 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.HasKey("OrganizationId", "Id");
 
                     b.HasIndex("ContractId", "BillingPeriod")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[Kind] = 0");
 
                     b.HasIndex("OrganizationId", "BillingPeriod");
 
                     b.HasIndex("OrganizationId", "ContractId");
+
+                    b.HasIndex("OrganizationId", "DueDate");
+
+                    b.HasIndex("OrganizationId", "LastPaymentAt");
 
                     b.HasIndex("OrganizationId", "ReviewedByUserId");
 
@@ -469,6 +602,10 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("AvatarFileKey")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -493,6 +630,15 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.Property<int>("Role")
                         .HasColumnType("int");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<Guid>("SecurityStamp")
+                        .HasColumnType("uniqueidentifier");
+
                     b.HasKey("OrganizationId", "Id");
 
                     b.HasIndex("OrganizationId", "Email")
@@ -506,6 +652,27 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                     b.HasOne("RentaFlow.Domain.Organization", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RentaFlow.Domain.ChargePayment", b =>
+                {
+                    b.HasOne("RentaFlow.Domain.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RentaFlow.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "RecordedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RentaFlow.Domain.RentCharge", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "RentChargeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -524,9 +691,34 @@ namespace RentaFlow.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("RentaFlow.Domain.Contract", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "RenewedFromId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("RentaFlow.Domain.Unit", null)
                         .WithMany()
                         .HasForeignKey("OrganizationId", "UnitId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("RentaFlow.Domain.Expense", b =>
+                {
+                    b.HasOne("RentaFlow.Domain.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("RentaFlow.Domain.Property", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "PropertyId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("RentaFlow.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId", "RecordedByUserId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

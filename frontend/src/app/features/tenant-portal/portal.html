@@ -12,10 +12,10 @@
         <div class="flex gap-3 items-start">
           <span class="organization-icon"><rf-icon name="Building2" [size]="19" /></span>
           <div class="min-w-0 flex-1"><h2 class="font-extrabold">{{ contract.unitCode }}</h2><p class="text-xs text-muted">{{ contract.propertyName }}</p></div>
-          <rf-status [value]="contract.status" />
+          <rf-status [value]="contract.status === 'Terminated' ? 'ExpiringSoon' : contract.status" />
         </div>
         <div class="grid grid-cols-2 gap-2 mt-4 border-t border-line pt-3">
-          <div><p class="text-xs text-muted">Fin de contrato</p><strong class="text-sm">{{ contract.endDate | localDate }}</strong></div>
+          <div><p class="text-xs text-muted">Fin de contrato</p><strong class="text-sm">{{ (contract.terminatedOn ?? contract.endDate) | localDate }}</strong></div>
           <div><p class="text-xs text-muted">Renta mensual</p><strong class="text-sm">{{ contract.terms.monthlyRent | mxn }}</strong></div>
         </div>
       </article>
@@ -42,14 +42,27 @@
               <p class="text-xs text-muted mt-1">{{ contractMap().get(charge.contractId)?.unitCode ?? 'Contrato ' + charge.contractId.slice(0, 8) }}</p>
             </div><rf-status [value]="charge.status" />
           </div>
-          <p class="text-2xl font-extrabold tracking-tight">{{ charge.totalAmount | mxn }}</p>
+          <div><span class="charge-concept" [class.charge-concept-extra]="charge.kind === 'Extraordinary'">{{ charge.concept }}</span>
+            @if (charge.description) { <p class="text-xs text-muted mt-1">{{ charge.description }}</p> }
+          </div>
+          <dl class="grid grid-cols-2 gap-2 text-xs">
+            <div class="col-span-2"><dt class="text-muted">Total del cargo</dt><dd class="text-2xl font-extrabold tracking-tight">{{ charge.totalAmount | mxn }}</dd></div>
+            <div><dt class="text-muted">Pagado</dt><dd class="font-extrabold">{{ charge.paidAmount | mxn }}</dd></div>
+            <div><dt class="text-muted">Saldo pendiente</dt><dd class="font-extrabold">{{ charge.balanceRemaining | mxn }}</dd></div>
+          </dl>
           <p class="text-xs text-muted">Vence el {{ charge.dueDate | localDate }}
             @if (charge.lateFeeAmount > 0) { · Mora {{ charge.lateFeeAmount | mxn }} }
           </p>
           @if (charge.rejectionReason) { <p class="form-alert">{{ charge.rejectionReason }}</p> }
           <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3 mt-auto">
+            @if (charge.paidAmount > 0) {
+              @let gettingPdf = downloading().includes(charge.id);
+              <button class="btn btn-secondary" type="button" [disabled]="gettingPdf" (click)="getPdf(charge.id)">
+                <rf-icon [name]="gettingPdf ? 'LoaderCircle' : 'ArrowDownToLine'" [class.animate-spin]="gettingPdf" [size]="16" />
+                {{ gettingPdf ? 'Generando PDF…' : 'Recibo PDF' }}
+              </button>
+            }
             @if (charge.status === 'Paid') {
-              <button class="btn btn-secondary" type="button" [disabled]="downloading()" (click)="getPdf(charge.id)"><rf-icon name="ArrowDownToLine" [size]="16" />Recibo PDF</button>
               <button class="btn btn-text" type="button" (click)="invoiceFor.set(charge.id)">Estatus de factura</button>
             } @else if (charge.status === 'UnderReview') {
               <p class="text-xs text-muted font-bold">Tu comprobante está en revisión.</p>
@@ -63,7 +76,7 @@
   } @else { <div class="panel"><rf-state title="Sin cargos en este periodo" /></div> }
 </section>
 @if (uploadFor(); as charge) {
-  <rf-modal title="Subir comprobante" [description]="(charge.billingPeriod | period) + ' · ' + (charge.totalAmount | mxn)" [busy]="uploading()" (closed)="uploadFor.set(null)">
+  <rf-modal title="Subir comprobante" [description]="(charge.billingPeriod | period) + ' · saldo ' + (charge.balanceRemaining | mxn)" [busy]="uploading()" (closed)="uploadFor.set(null)">
     <label class="field">
       Archivo de transferencia
       <input type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"

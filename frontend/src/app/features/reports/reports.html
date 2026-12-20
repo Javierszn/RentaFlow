@@ -1,0 +1,112 @@
+<header class="page-head">
+  <div><h1>Reportes</h1><p>Consulta y exporta el corte de cobranza de tu organización.</p></div>
+  <div class="flex flex-wrap gap-2">
+    @for (format of formats; track format.value) {
+      <button class="btn" [class.btn-primary]="format.value === 'xlsx'" [class.btn-secondary]="format.value !== 'xlsx'"
+        type="button" [disabled]="!!exporting() || !!rangeIssue()" (click)="export(format.value)">
+        <rf-icon [name]="exporting() === format.value ? 'LoaderCircle' : 'ArrowDownToLine'"
+          [class.animate-spin]="exporting() === format.value" [size]="16" />{{ format.label }}
+      </button>
+    }
+  </div>
+</header>
+
+<section class="panel mb-5 px-4 py-3" aria-label="Filtros de reporte">
+  <div class="flex flex-wrap gap-1.5" aria-label="Rangos rápidos">
+    @for (option of presets; track option.value) {
+      <button class="btn" [class.btn-primary]="preset() === option.value" [class.btn-secondary]="preset() !== option.value"
+        type="button" [attr.aria-pressed]="preset() === option.value" (click)="choose(option.value)">{{ option.label }}</button>
+    }
+  </div>
+  <div class="filters !px-0 !pb-0 !mb-0">
+    @if (preset() === 'custom') {
+      <label class="field">Desde<input type="date" #start [value]="from()" (change)="from.set(start.value); page.set(1)" /></label>
+      <label class="field">Hasta<input type="date" #end [value]="to()" (change)="to.set(end.value); page.set(1)" /></label>
+    }
+    <label class="field">Filtrar fecha por
+      <select #field [value]="dateField()" (change)="setDateField(field.value)">
+        @for (option of dateFields; track option.value) { <option [value]="option.value">{{ option.label }}</option> }
+      </select>
+    </label>
+    <label class="field">Propiedad
+      <select #property [value]="propertyId()" (change)="propertyId.set(property.value); page.set(1)">
+        <option value="">Todas las propiedades</option>
+        @if (properties.hasValue()) {
+          @for (item of properties.value(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
+        }
+      </select>
+    </label>
+    <label class="field">Estatus
+      <select #state [value]="status() ?? ''" (change)="setStatus(state.value)">
+        <option value="">Todos los estatus</option>
+        @for (option of statuses; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
+      </select>
+    </label>
+    @if (properties.error()) { <button type="button" class="btn btn-text" (click)="properties.reload()">Reintentar propiedades</button> }
+  </div>
+  @if (rangeIssue()) { <p class="form-alert mt-3" role="alert">{{ rangeIssue() }}</p> }
+  @else if (dateField() === 'paidAt') { <p class="text-xs text-muted mt-2">Se usa la fecha del último abono o pago de cada cargo.</p> }
+  @else if (dateField() === 'billingPeriod') { <p class="text-xs text-muted mt-2">El periodo se filtra por el primer día del mes de cada cargo.</p> }
+</section>
+
+@if (!rangeIssue()) {
+  @if (report.isLoading()) { <div class="panel"><rf-state kind="loading" title="Calculando el corte…" /></div> }
+  @else if (report.error()) { <div class="panel"><rf-state kind="error" title="No se pudo cargar el reporte" (retry)="report.reload()" /></div> }
+  @else if (report.hasValue()) {
+    @let data = report.value();
+    <div class="kpi-grid">
+      <rf-kpi label="Esperado" [value]="data.summary.expectedTotal | mxn" note="Importe total de los cargos" icon="Wallet" />
+      <rf-kpi label="Cobrado" [value]="data.summary.collectedTotal | mxn" note="Pagos y abonos registrados" icon="Banknote" tone="mint" />
+      <rf-kpi label="Saldo pendiente" [value]="data.summary.pendingBalance | mxn" note="Importe por liquidar" icon="Receipt" tone="blue" />
+      <rf-kpi label="Vencido" [value]="data.summary.overdueBalance | mxn" note="Saldo impago fuera de plazo" icon="Clock3" tone="amber" />
+    </div>
+    @if (data.expensesTotal !== null && data.netIncome !== null) {
+      <section class="grid grid-cols-2 gap-3 mb-5" aria-label="Gastos y utilidad">
+        <rf-kpi label="Gastos del periodo" [value]="data.expensesTotal | mxn" note="Por fecha de gasto" icon="Receipt" tone="amber" />
+        <rf-kpi label="Utilidad neta" [value]="data.netIncome | mxn" note="Cobrado − gastos" icon="Banknote" tone="mint" />
+      </section>
+    }
+    <section class="panel">
+      <header class="panel-head"><div><h2>Detalle de cargos</h2>
+        <p>{{ data.summary.totalCharges }} {{ data.summary.totalCharges === 1 ? 'cargo' : 'cargos' }}
+          @if (from() && to()) { · {{ from() | localDate }} a {{ to() | localDate }} }
+          @else if (from()) { · Desde {{ from() | localDate }} }
+          @else if (to()) { · Hasta {{ to() | localDate }} }
+          @else { · Histórico completo }
+        </p>
+      </div></header>
+      @if (data.rows.length) {
+        <div class="table-scroll"><table class="data">
+          <thead><tr><th>Propiedad / Unidad</th><th>Arrendatario / RFC</th><th>Periodo / Vencimiento</th><th>Concepto</th><th>Desglose</th>
+            <th>Total</th><th>Pagado</th><th>Saldo</th><th>Estatus</th><th>Último pago</th></tr></thead>
+          <tbody>
+            @for (row of data.rows; track row.chargeId) {
+              <tr>
+                <td><strong>{{ row.propertyName }}</strong><small>{{ row.unitCode }}</small></td>
+                <td><strong>{{ row.leaseTenantName }}</strong><small>{{ row.rfc }}</small></td>
+                <td class="whitespace-nowrap">{{ row.billingPeriod | period }}<small>{{ row.dueDate | localDate }}</small></td>
+                <td><span class="charge-concept" [class.charge-concept-extra]="row.kind === 'Extraordinary'">{{ row.concept }}</span>
+                  @if (row.description) { <small>{{ row.description }}</small> }</td>
+                <td class="whitespace-nowrap">
+                  @if (row.kind === 'MonthlyRent') {
+                    <small>Renta {{ row.baseRentAmount | mxn }}</small><small>Mant. {{ row.maintenanceAmount | mxn }}</small>
+                  } @else { <small>Importe {{ row.totalAmount - row.lateFeeAmount | mxn }}</small> }
+                  <small>Mora {{ row.lateFeeAmount | mxn }}</small>
+                </td>
+                <td class="whitespace-nowrap">{{ row.totalAmount | mxn }}</td>
+                <td class="whitespace-nowrap">{{ row.paidAmount | mxn }}</td>
+                <td class="whitespace-nowrap"><strong>{{ row.balanceRemaining | mxn }}</strong></td>
+                <td><rf-status [value]="row.status" /></td>
+                <td class="whitespace-nowrap">{{ row.lastPaymentAt | localDate }}</td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      } @else { <rf-state title="No hay cargos para los filtros seleccionados" /> }
+      @if (data.summary.totalCharges > size || page() > 1) {
+        <rf-pager [page]="page()" [hasNext]="page() * size < data.summary.totalCharges" (changed)="page.set($event)" />
+      }
+    </section>
+  }
+}
+

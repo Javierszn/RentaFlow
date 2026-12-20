@@ -23,12 +23,15 @@
             <td class="whitespace-nowrap">{{ row.terms.monthlyRent | mxn }}</td><td><rf-status [value]="row.status" /></td>
             @if (admin()) {
               <td>
-                @if (row.status === 'Active' || row.status === 'ExpiringSoon') {
-                  <div class="flex flex-wrap gap-1.5 min-w-[145px]">
-                    <button class="btn btn-secondary" type="button" (click)="editor.set(row)">Modificar condiciones</button>
+                <div class="flex flex-wrap gap-1.5 min-w-[145px]">
+                  @if (row.status === 'Active' || row.status === 'ExpiringSoon' || row.status === 'Expired') {
+                    <button class="btn btn-secondary" type="button" (click)="renewing.set(row)">Renovar</button>
+                  }
+                  @if (row.status === 'Active' || row.status === 'ExpiringSoon') {
+                    <button class="btn btn-text" type="button" (click)="editor.set(row)">Modificar condiciones</button>
                     <button class="btn btn-danger" type="button" (click)="confirmEnding(row)">Terminar contrato</button>
-                  </div>
-                }
+                  }
+                </div>
               </td>
             }
           </tr>
@@ -40,6 +43,9 @@
 </section>
 @if (editor(); as selected) {
   <rf-contract-editor [contract]="selected === 'new' ? undefined : selected" (closed)="editor.set(null)" (saved)="saved()" />
+}
+@if (renewing(); as selected) {
+  <rf-renewal-editor [contract]="selected" (closed)="renewing.set(null)" (saved)="renewed()" />
 }
 @if (ending(); as selected) {
   <rf-confirm title="Terminar contrato" action="Confirmar terminación"
