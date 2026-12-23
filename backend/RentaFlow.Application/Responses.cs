@@ -3,7 +3,7 @@ using RentaFlow.Domain;
 namespace RentaFlow.Application;
 
 public sealed record SessionView(Guid UserId, Guid OrganizationId, string FullName, string OrganizationName, UserRole Role,
-    bool HasAvatar, bool TrackExpenses);
+    bool HasAvatar, bool TrackExpenses, string? ContactWhatsApp);
 
 public sealed record UserView(Guid Id, string Email, string FullName, UserRole Role, bool IsActive)
 {

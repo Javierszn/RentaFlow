@@ -249,5 +249,74 @@ public sealed partial class ApiTests
         var reminder = await PostAsync<AssistantReply>(staff, endpoint, new AssistantRequest("Redactar recordatorio de cobro"));
         reminder.Draft.Should().Contain("MXN").And.Contain(RentaFlowFactory.Period);
     }
+
+    [Fact]
+    public async Task AssistantListsRecentlyExpiredAndTerminatedContractsByEffectiveDate()
+    {
+        using var admin = await LoginClientAsync(await factory.ProvisionAsync());
+        var (_, property, _, expired) = await CreateLeaseAsync(admin);
+        var today = expired.EndDate.AddDays(4);
+        factory.MoveTo(today);
+        await PostAsync<BillingCycleView>(admin, "/api/billing/run-cycle");
+        var ended = await CreateSecondContract("TERMINADO");
+        await PostAsync<ContractView>(admin, $"/api/contracts/{ended.Id}/terminate");
+        var upcoming = await CreateSecondContract("PROXIMO");
+        await PostAsync<ContractView>(admin, $"/api/contracts/{upcoming.Id}/renew",
+            new RenewContractRequest(today.AddDays(6), today.AddMonths(12), null, null), HttpStatusCode.Created);
+
+        const string ask = "/api/assistant/ask";
+        var closed = await PostAsync<AssistantReply>(admin, ask, new AssistantRequest("¿Qué contratos se acabaron?"));
+        closed.Title.Should().Be("Contratos vencidos o terminados · Últimos 30 días");
+        closed.Rows.Should().SatisfyRespectively(
+            row => { row.Detail.Should().EndWith("TERMINADO · Terminado"); row.Date.Should().Be(today); },
+            row => { row.Detail.Should().EndWith("OF-201 · Vencido"); row.Date.Should().Be(expired.EndDate); });
+        var next = await PostAsync<AssistantReply>(admin, ask, new AssistantRequest("¿Qué contratos están por terminar?"));
+        next.Rows.Should().ContainSingle(x => x.Detail.EndsWith("PROXIMO") && x.Date == today.AddDays(5));
+
+        factory.MoveTo(today.AddDays(35));
+        var recent = await PostAsync<AssistantReply>(admin, ask, new AssistantRequest("Contratos vencidos en 60 días"));
+        recent.Rows.Should().HaveCount(3);
+        var older = await PostAsync<AssistantReply>(admin, ask, new AssistantRequest("Contratos vencidos"));
+        older.Rows.Should().ContainSingle(x => x.Detail.Contains("PROXIMO"));
+
+        async Task<ContractView> CreateSecondContract(string code)
+        {
+            var unit = await PostAsync<UnitView>(admin, $"/api/properties/{property.Id}/units",
+                new UnitRequest(code, 2, 54m, 16_000m, 1000m), HttpStatusCode.Created);
+            return await PostAsync<ContractView>(admin, "/api/contracts", new ContractRequest(unit.Id, expired.LeaseTenantId,
+                today.AddDays(-2), today.AddDays(20), expired.Terms), HttpStatusCode.Created);
+        }
+    }
+
+    [Fact]
+    public async Task OrganizationWhatsAppIsOptionalValidatedAndScopedToItsMembers()
+    {
+        var organization = await factory.ProvisionAsync();
+        using var admin = await LoginClientAsync(organization);
+        using var other = await LoginClientAsync(await factory.ProvisionAsync());
+        var (user, _, _, _) = await CreateLeaseAsync(admin);
+        using var tenant = await LoginClientAsync(organization, user.Email);
+        const string settingsPath = "/api/organization/settings";
+        const string sessionPath = "/api/auth/session";
+        (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().BeNull();
+        await ExpectAsync(tenant.GetAsync(settingsPath), HttpStatusCode.Forbidden);
+
+        var settings = new OrganizationSettingsRequest("Inmobiliaria de pruebas", "IPD240101L18", false, "+524441234567");
+        await ExpectAsync(tenant.PutAsJsonAsync(settingsPath, settings, Json), HttpStatusCode.Forbidden);
+        await ExpectAsync(admin.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = "https://wa.me/123" }, Json),
+            HttpStatusCode.BadRequest);
+        await ExpectAsync(admin.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = new string('4', 17) }, Json),
+            HttpStatusCode.BadRequest);
+        using var saved = await admin.PutAsJsonAsync(settingsPath, settings, Json);
+        (await ReadAsync<OrganizationSettingsView>(saved)).ContactWhatsApp.Should().Be("524441234567");
+        (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().Be("524441234567");
+        (await GetAsync<SessionView>(other, sessionPath)).ContactWhatsApp.Should().BeNull();
+
+        await ExpectAsync(admin.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = "4449876543" }, Json),
+            HttpStatusCode.OK);
+        (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().Be("524449876543");
+        await ExpectAsync(admin.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = null }, Json), HttpStatusCode.OK);
+        (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().BeNull();
+    }
 }
 

@@ -2,6 +2,7 @@ namespace RentaFlow.Domain;
 
 public sealed class Organization : Entity
 {
+    public const int MaxContactWhatsAppLength = 16;
     private Organization() { }
 
     public Organization(Guid id, string name, string taxId, DateTimeOffset createdAt, bool trackExpenses = false)
@@ -17,10 +18,15 @@ public sealed class Organization : Entity
     public string TaxId { get; private set; } = "";
     public bool IsActive { get; private set; } = true;
     public bool TrackExpenses { get; private set; }
+    public string? ContactWhatsApp { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
 
-    public void UpdateSettings(string name, string taxId, bool trackExpenses) =>
+    public void UpdateSettings(string name, string taxId, bool trackExpenses, string? contactWhatsApp)
+    {
         (Name, TaxId, TrackExpenses) = (name.Trim(), taxId.Trim().ToUpperInvariant(), trackExpenses);
+        var digits = contactWhatsApp?.Trim().TrimStart('+');
+        ContactWhatsApp = string.IsNullOrEmpty(digits) ? null : digits.Length == 10 ? "52" + digits : digits;
+    }
 }
 
 public sealed class User : TenantEntity

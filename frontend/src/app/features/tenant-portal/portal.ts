@@ -24,6 +24,11 @@ export class PortalPage {
   private readonly toast = inject(ToastService);
   private readonly destroy = inject(DestroyRef);
   protected readonly auth = inject(AuthService);
+  private readonly session = rxResource({ stream: () => this.auth.session() });
+  protected readonly administrationWhatsApp = computed(() => {
+    const phone = this.session.hasValue() ? this.session.value().contactWhatsApp : null;
+    return phone && /^52[0-9]{10}$/.test(phone) ? 'https://wa.me/' + phone : null;
+  });
   private readonly today = mexicoToday();
   protected readonly month = signal(this.today.slice(0, 7));
   protected readonly contracts = rxResource({ stream: () => this.api.contracts() });

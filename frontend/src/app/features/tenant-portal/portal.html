@@ -1,5 +1,10 @@
 <header class="page-head">
   <div><h1>Mi portal</h1><p>{{ auth.profile()?.fullName }}, consulta tus contratos, cargos y comprobantes.</p></div>
+  @if (administrationWhatsApp(); as contact) {
+    <a class="btn btn-secondary" [href]="contact" target="_blank" rel="noopener noreferrer">
+      <rf-icon name="MessageCircle" [size]="17" />Contactar a administración por WhatsApp
+    </a>
+  }
 </header>
 @if (contracts.error()) {
   <div class="panel mb-4"><rf-state kind="error" title="No se pudieron cargar tus contratos" (retry)="contracts.reload()" /></div>

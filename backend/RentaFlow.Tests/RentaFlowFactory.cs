@@ -12,7 +12,7 @@ using RentaFlow.Infrastructure.Persistence;
 
 namespace RentaFlow.Tests;
 
-internal sealed class RentaFlowFactory : WebApplicationFactory<Program>
+internal sealed class RentaFlowFactory(Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
 {
     private readonly DirectoryInfo temp = Directory.CreateTempSubdirectory("RentaFlow.Tests-");
     private readonly TestClock clock = new();
@@ -67,6 +67,7 @@ internal sealed class RentaFlowFactory : WebApplicationFactory<Program>
                     options.UseSqlite(sqliteConnection);
                 return options.AddInterceptors(provider.GetRequiredService<AuditInterceptor>()).Options;
             });
+            configureServices?.Invoke(services);
         });
     }
 

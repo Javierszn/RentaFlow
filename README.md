@@ -151,9 +151,11 @@ El CSV usa UTF-8 con BOM y escapa texto con prefijos de fórmula. Excel incluye 
 
 `POST /api/profile/avatar` recibe un campo multipart `file` con un JPG o PNG de hasta 2 MiB. `PUT /api/profile/password` recibe `currentPassword` y `newPassword`. La nueva contraseña acepta entre 12 y 72 bytes UTF-8. Tras cambiarla, se invalidan los JWT y refresh tokens anteriores del usuario y la aplicación lo lleva al login.
 
+En **Mi perfil → Organización**, Admin puede configurar `contactWhatsApp` con 10 dígitos de México y prefijo `52` o `+52` opcional. El portal muestra el enlace de su propia organización. Envía `null` para retirar el contacto.
+
 ### Copiloto IA
 
-El modo local es gratuito y funciona sin credenciales. Acepta preguntas sobre deuda y cartera vencida, contratos por vencer en 30 o 60 días, ingresos y gastos, unidades disponibles y borradores de recordatorio. Indica un periodo `YYYY-MM` o escribe «mes pasado» al consultar saldos o finanzas. El endpoint recibe `{"question":"¿Quién debe este mes?"}` y devuelve los datos calculados en la organización de la sesión.
+El modo local es gratuito y funciona sin credenciales. Acepta preguntas sobre deuda y cartera vencida, contratos por vencer o cerrados en un horizonte de 30 o 60 días, ingresos y gastos, unidades disponibles y borradores de recordatorio. Indica un periodo `YYYY-MM` o escribe «mes pasado» al consultar saldos o finanzas. El endpoint recibe `{"question":"¿Quién debe este mes?"}` y devuelve los datos calculados en la organización de la sesión.
 
 | Variable de entorno de la API | Variable en `.env` para Compose | Valor |
 | --- | --- | --- |
@@ -161,7 +163,7 @@ El modo local es gratuito y funciona sin credenciales. Acepta preguntas sobre de
 | `Assistant__ApiKey` | `ASSISTANT_API_KEY` | Clave privada del proveedor |
 | `Assistant__Model` | `ASSISTANT_MODEL` | Identificador de un modelo disponible en la cuenta |
 
-Al activar un proveedor, la API envía el tema y las métricas agregadas para redactar la introducción de la respuesta. Los nombres, contactos, filas y la consulta original permanecen en RentaFlow. Las cifras se calculan localmente. Un error del proveedor o una respuesta inutilizable devuelve el resultado local. [OpenAI Responses](https://platform.openai.com/docs/api-reference/responses/create) · [Gemini generateContent](https://ai.google.dev/api/generate-content)
+Al activar un proveedor, la API envía el tema y las métricas agregadas para redactar la introducción de las consultas reconocidas. Cuando el modo local no reconoce la consulta, envía su texto al proveedor para obtener una etiqueta de intención y ejecuta la consulta correspondiente en RentaFlow. Las filas de la base y los datos de contacto permanecen en RentaFlow. Si el proveedor falla o devuelve una etiqueta inválida, se muestra el resultado local o la ayuda. [OpenAI Responses](https://platform.openai.com/docs/api-reference/responses/create) · [Gemini generateContent](https://ai.google.dev/api/generate-content)
 
 ## Desarrollo y verificación
 

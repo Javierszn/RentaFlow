@@ -41,11 +41,15 @@ export class AuthService {
 
   get epoch(): number { return this.generation; }
 
-  updateProfile(patch: Partial<Pick<SessionView, 'fullName' | 'organizationName' | 'hasAvatar' | 'trackExpenses'>>): void {
+  updateProfile(patch: Partial<Pick<SessionView, 'fullName' | 'organizationName' | 'hasAvatar' | 'trackExpenses' | 'contactWhatsApp'>>): void {
     const value = this.state();
     if (!value?.profile) return;
     this.set({ ...value, profile: { ...value.profile, ...patch } });
     if (patch.hasAvatar !== undefined) this.avatarVersion.update(version => version + 1);
+  }
+
+  session(): Observable<SessionView> {
+    return this.http.get<SessionView>('/api/auth/session', { context: new HttpContext().set(SILENT_ERROR, true) });
   }
 
   login(input: LoginRequest): Observable<SessionView> {
@@ -55,9 +59,7 @@ export class AuthService {
         this.generation++;
         this.set({ organizationId: input.organizationId.toLowerCase(), token, profile: null });
         const epoch = this.generation;
-        return this.http.get<SessionView>('/api/auth/session', {
-          context: new HttpContext().set(SILENT_ERROR, true),
-        }).pipe(
+        return this.session().pipe(
           tap(profile => {
             const state = this.state();
             if (state && this.generation === epoch) this.set({ ...state, profile });

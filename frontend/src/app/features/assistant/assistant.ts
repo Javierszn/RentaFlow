@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { afterNextRender, Component, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { AssistantReply } from '../../core/api.models';
@@ -13,6 +13,8 @@ import { Modal } from '../../shared/ui';
 })
 export class AssistantLauncher {
   private readonly api = inject(ApiService);
+  private readonly injector = inject(Injector);
+  private readonly launcher = viewChild<ElementRef<HTMLButtonElement>>('launcher');
   protected readonly open = signal(false);
   protected readonly question = signal('');
   protected readonly busy = signal(false);
@@ -21,6 +23,11 @@ export class AssistantLauncher {
   protected readonly answer = signal<AssistantReply | null>(null);
   protected readonly prompts = ['¿Quién debe este mes?', 'Contratos por vencer', 'Resumen financiero del mes',
     'Redactar recordatorio de cobro'];
+
+  protected close(): void {
+    this.open.set(false);
+    afterNextRender(() => this.launcher()?.nativeElement.focus(), { injector: this.injector });
+  }
 
   protected async ask(question: string): Promise<void> {
     if (this.busy() || !question.trim() || question.length > 600) return;

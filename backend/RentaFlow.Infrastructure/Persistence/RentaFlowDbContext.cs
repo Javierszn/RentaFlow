@@ -78,6 +78,7 @@ public sealed class RentaFlowDbContext(DbContextOptions<RentaFlowDbContext> opti
         org.Property(x => x.Name).HasMaxLength(200);
         org.Property(x => x.TaxId).HasMaxLength(13);
         org.Property(x => x.TrackExpenses).HasDefaultValue(false);
+        org.Property(x => x.ContactWhatsApp).HasMaxLength(Organization.MaxContactWhatsAppLength);
         org.HasQueryFilter(x => x.Id == OrganizationId);
 
         var user = Tenant<User>(model, "Users");

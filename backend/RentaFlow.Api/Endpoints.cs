@@ -36,7 +36,7 @@ internal static class Endpoints
             var organization = await data.FirstAsync(data.Query<Organization>().Where(x => x.IsActive), ct);
             return user is not null && organization is not null
                 ? Results.Ok(new SessionView(user.Id, organization.Id, user.FullName, organization.Name, user.Role,
-                    user.AvatarFileKey is not null, organization.TrackExpenses))
+                    user.AvatarFileKey is not null, organization.TrackExpenses, organization.ContactWhatsApp))
                 : ApiSupport.ToProblem(Error.Unauthorized);
         }).RequireAuthorization(Policies.Member).Produces<SessionView>();
 

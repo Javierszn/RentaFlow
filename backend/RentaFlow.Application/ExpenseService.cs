@@ -2,9 +2,10 @@ using RentaFlow.Domain;
 
 namespace RentaFlow.Application;
 
-public sealed record OrganizationSettingsView(Guid Id, string Name, string TaxId, bool TrackExpenses)
+public sealed record OrganizationSettingsView(Guid Id, string Name, string TaxId, bool TrackExpenses, string? ContactWhatsApp)
 {
-    public static OrganizationSettingsView From(Organization value) => new(value.Id, value.Name, value.TaxId, value.TrackExpenses);
+    public static OrganizationSettingsView From(Organization value) =>
+        new(value.Id, value.Name, value.TaxId, value.TrackExpenses, value.ContactWhatsApp);
 }
 
 public sealed record ExpenseView(Guid Id, Guid? PropertyId, string? PropertyName, ExpenseCategory Category,
@@ -43,7 +44,7 @@ public sealed class ExpenseService(IAppData data, ICurrentUserService current, I
         var organization = await data.FirstAsync(data.Query<Organization>(true), ct);
         if (organization is null)
             return Error.NotFound("la organización");
-        organization.UpdateSettings(input.Name, input.TaxId, input.TrackExpenses);
+        organization.UpdateSettings(input.Name, input.TaxId, input.TrackExpenses, input.ContactWhatsApp);
         return await data.TrySaveAsync(ct) ? OrganizationSettingsView.From(organization) : Error.ConcurrentWrite;
     }
 

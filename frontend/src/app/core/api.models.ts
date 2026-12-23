@@ -14,10 +14,10 @@ export interface LogoutRequest { refreshToken: string }
 export interface TokenResponse { accessToken: string; expiresIn: number; refreshToken: string; refreshExpiresAt: string }
 export interface SessionView {
   userId: string; organizationId: string; fullName: string; organizationName: string; role: Role;
-  hasAvatar: boolean; trackExpenses: boolean;
+  hasAvatar: boolean; trackExpenses: boolean; contactWhatsApp: string | null;
 }
 export interface ProfileView { userId: string; fullName: string; email: string; role: Role; hasAvatar: boolean }
-export interface OrganizationSettings { name: string; taxId: string; trackExpenses: boolean }
+export interface OrganizationSettings { name: string; taxId: string; trackExpenses: boolean; contactWhatsApp: string | null }
 export interface OrganizationSettingsView extends OrganizationSettings { id: string }
 export interface ChangePasswordRequest { currentPassword: string; newPassword: string }
 export interface ExpenseRequest {

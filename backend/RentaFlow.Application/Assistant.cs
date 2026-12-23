@@ -5,6 +5,7 @@ using RentaFlow.Domain;
 namespace RentaFlow.Application;
 
 public enum AssistantMode { Local, Connected }
+public enum AssistantIntent { Unknown, Debts, Expirations, ClosedContracts, Finance, AvailableUnits, Reminder }
 public sealed record AssistantMetric(string Label, decimal Value, string Unit = "MXN");
 public sealed record AssistantRow(string Label, string Detail, decimal? Amount = null, DateOnly? Date = null);
 public sealed record AssistantReply(AssistantMode Mode, string Title, string Message, IReadOnlyList<AssistantMetric> Metrics,
@@ -19,9 +20,7 @@ public sealed class LocalAssistant(IAppData data, ReportingService reports, IBus
 {
     private const int RowLimit = 20;
     private static readonly CultureInfo Spanish = CultureInfo.GetCultureInfo("es-MX");
-    private enum Intent { Unknown, Debts, Expirations, Finance, AvailableUnits, Reminder }
-
-    public Task<Result<AssistantReply>> AnswerAsync(string question, CancellationToken ct)
+    public Task<Result<AssistantReply>> AnswerAsync(string question, AssistantIntent intent, CancellationToken ct)
     {
         var normalized = Normalize(question);
         var today = clock.Today;
@@ -37,17 +36,18 @@ public sealed class LocalAssistant(IAppData data, ReportingService reports, IBus
             }
         }
 
-        return Classify(normalized) switch
+        var days = Has(normalized, "60", "sesenta") ? 60 : 30;
+        return intent switch
         {
-            Intent.Reminder => DebtsAsync(month, today, overdueOnly: false, reminder: true, ct),
-            Intent.Expirations => ExpirationsAsync(today,
-                normalized.Contains("60", StringComparison.Ordinal) || normalized.Contains("sesenta", StringComparison.Ordinal) ? 60 : 30, ct),
-            Intent.AvailableUnits => AvailableAsync(ct),
-            Intent.Finance => FinanceAsync(month, ct),
-            Intent.Debts => DebtsAsync(month, today,
+            AssistantIntent.Reminder => DebtsAsync(month, today, overdueOnly: false, reminder: true, ct),
+            AssistantIntent.Expirations => ContractDatesAsync(today, days, closed: false, ct),
+            AssistantIntent.ClosedContracts => ContractDatesAsync(today, days, closed: true, ct),
+            AssistantIntent.AvailableUnits => AvailableAsync(ct),
+            AssistantIntent.Finance => FinanceAsync(month, ct),
+            AssistantIntent.Debts => DebtsAsync(month, today,
                 overdueOnly: Has(normalized, "vencid", "moros", "atrasad"), reminder: false, ct),
             _ => Task.FromResult<Result<AssistantReply>>(new AssistantReply(AssistantMode.Local, "¿Qué quieres consultar?",
-                "Prueba con saldos del mes, contratos por vencer, ingresos y gastos, unidades disponibles o un recordatorio de cobro.", [], []))
+                "Prueba con saldos del mes, contratos por vencer o cerrados, ingresos y gastos, unidades disponibles o un recordatorio de cobro.", [], []))
         };
     }
 
@@ -93,21 +93,29 @@ public sealed class LocalAssistant(IAppData data, ReportingService reports, IBus
             "El cobrado incluye los pagos y abonos acumulados de los cargos del periodo.", metrics, [], ActionPath: "/reports");
     }
 
-    private async Task<Result<AssistantReply>> ExpirationsAsync(DateOnly today, int days, CancellationToken ct)
+    private async Task<Result<AssistantReply>> ContractDatesAsync(DateOnly today, int days, bool closed, CancellationToken ct)
     {
-        var end = today.AddDays(days);
-        var found = await data.ListAsync(
-            from contract in data.Query<Contract>()
+        var from = today.AddDays(-days);
+        var to = today.AddDays(days);
+        var contracts = data.Query<Contract>();
+        contracts = closed
+            ? contracts.Where(x => (x.Status == ContractStatus.Expired || x.Status == ContractStatus.Terminated) &&
+                (x.TerminatedOn ?? x.EndDate) >= from && (x.TerminatedOn ?? x.EndDate) <= today)
+            : contracts.Where(x => x.StartDate <= today && (x.TerminatedOn ?? x.EndDate) >= today &&
+                (x.TerminatedOn ?? x.EndDate) <= to &&
+                (x.Status != ContractStatus.Terminated || x.TerminatedOn > today));
+        var query =
+            from contract in contracts
             join unit in data.Query<Unit>() on contract.UnitId equals unit.Id
             join property in data.Query<Property>() on unit.PropertyId equals property.Id
             join tenant in data.Query<LeaseTenant>() on contract.LeaseTenantId equals tenant.Id
-            where contract.StartDate <= today && (contract.TerminatedOn ?? contract.EndDate) >= today &&
-                (contract.TerminatedOn ?? contract.EndDate) <= end &&
-                (contract.Status != ContractStatus.Terminated || contract.TerminatedOn > today)
-            orderby contract.TerminatedOn ?? contract.EndDate, contract.Id
-            select new { tenant.BusinessName, property.Name, unit.Code, End = contract.TerminatedOn ?? contract.EndDate }, ct);
-        var rows = found.Take(RowLimit).Select(x => new AssistantRow(x.BusinessName, $"{x.Name} · {x.Code}", Date: x.End)).ToArray();
-        return new AssistantReply(AssistantMode.Local, $"Contratos por vencer · {days} días",
+            select new { contract.Id, contract.Status, tenant.BusinessName, property.Name, unit.Code, End = contract.TerminatedOn ?? contract.EndDate };
+        var found = await data.ListAsync((closed ? query.OrderByDescending(x => x.End) : query.OrderBy(x => x.End))
+            .ThenBy(x => x.Id), ct);
+        var rows = found.Take(RowLimit).Select(x => new AssistantRow(x.BusinessName,
+            $"{x.Name} · {x.Code}" + (closed ? x.Status == ContractStatus.Expired ? " · Vencido" : " · Terminado" : ""), Date: x.End)).ToArray();
+        var title = closed ? $"Contratos vencidos o terminados · Últimos {days} días" : $"Contratos por vencer · {days} días";
+        return new AssistantReply(AssistantMode.Local, title,
             $"Se muestran {rows.Length} de {found.Count} contratos, ordenados por fecha de término.",
             [new("Contratos", found.Count, "Count")], rows, ActionPath: "/contracts");
     }
@@ -127,14 +135,25 @@ public sealed class LocalAssistant(IAppData data, ReportingService reports, IBus
             [new("Unidades", units.Count, "Count")], rows, ActionPath: "/properties");
     }
 
-    private static Intent Classify(string text)
+    public static AssistantIntent Classify(string question)
     {
-        if (Has(text, "recordatorio", "redact", "mensaje de cobro")) return Intent.Reminder;
-        if (Has(text, "contrat", "arrendamiento") && Has(text, "venc", "expir", "renov")) return Intent.Expirations;
-        if (Has(text, "disponibl", "desocupad", "vacante")) return Intent.AvailableUnits;
-        if (Has(text, "financ", "ingreso", "gasto", "utilidad", "egreso", "cobrado")) return Intent.Finance;
-        if (Has(text, "debe", "saldo", "cartera", "pendient", "moros", "vencid", "atrasad", "adeud")) return Intent.Debts;
-        return Has(text, "resumen") ? Intent.Finance : Intent.Unknown;
+        var text = Normalize(question);
+        if (Has(text, "recordatorio", "redact", "mensaje de cobro")) return AssistantIntent.Reminder;
+        if (Has(text, "contrat", "arrendamiento"))
+        {
+            if (Has(text, "por vencer", "por expirar", "por terminar", "por caducar", "por acabar", "a punto de", "proxim",
+                    "van a", "va a", "vencera", "expirara", "terminara", "caducara", "acabara", "finalizara"))
+                return AssistantIntent.Expirations;
+            if (Has(text, "acabo", "acabaron", "acabad", "termino", "terminaron", "terminad", "caduc", "vencio", "vencieron",
+                    "vencid", "expiro", "expiraron", "expirad", "finalizo", "finalizaron", "finalizad", "cerrad"))
+                return AssistantIntent.ClosedContracts;
+            if (Has(text, "venc", "expir", "renov", "termin", "acab", "finaliz"))
+                return AssistantIntent.Expirations;
+        }
+        if (Has(text, "disponibl", "desocupad", "vacante")) return AssistantIntent.AvailableUnits;
+        if (Has(text, "financ", "ingreso", "gasto", "utilidad", "egreso", "cobrado")) return AssistantIntent.Finance;
+        if (Has(text, "debe", "saldo", "cartera", "pendient", "moros", "vencid", "atrasad", "adeud")) return AssistantIntent.Debts;
+        return Has(text, "resumen") ? AssistantIntent.Finance : AssistantIntent.Unknown;
     }
 
     private static bool Has(string text, params string[] fragments) =>

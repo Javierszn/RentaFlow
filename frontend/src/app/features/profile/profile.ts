@@ -44,6 +44,7 @@ export class ProfilePage {
     name: ['', [Validators.required, Validators.maxLength(200), Validators.pattern(/\S/)]],
     taxId: ['', [Validators.required, Validators.pattern(/^[A-ZÑ&]{3,4}\d{6}[A-Z0-9]{3}$/i)]],
     trackExpenses: [false],
+    contactWhatsApp: ['', [Validators.maxLength(16), Validators.pattern(/^(?:\+?52)?[0-9]{10}$/)]],
   });
 
   constructor() {
@@ -51,7 +52,10 @@ export class ProfilePage {
       if (this.profile.hasValue()) this.name.patchValue({ fullName: this.profile.value().fullName });
     });
     effect(() => {
-      if (this.settings.hasValue()) this.organization.patchValue(this.settings.value());
+      if (this.settings.hasValue()) {
+        const settings = this.settings.value();
+        this.organization.patchValue({ ...settings, contactWhatsApp: settings.contactWhatsApp ?? '' });
+      }
     });
   }
 
@@ -116,14 +120,17 @@ export class ProfilePage {
   protected async saveOrganization(): Promise<void> {
     this.organization.markAllAsTouched();
     if (this.organization.invalid) {
-      this.failure.set({ action: 'organization', message: 'Revisa el nombre y el RFC de la inmobiliaria.' });
+      this.failure.set({ action: 'organization', message: 'Revisa los datos de la organización.' });
       return;
     }
     await this.run('organization', async () => {
       const value = this.organization.getRawValue();
-      const settings = await firstValueFrom(this.api.updateOrganization({ ...value, name: value.name.trim(), taxId: value.taxId.toUpperCase() }));
-      this.auth.updateProfile({ organizationName: settings.name, trackExpenses: settings.trackExpenses });
-      this.organization.patchValue(settings);
+      const settings = await firstValueFrom(this.api.updateOrganization({
+        ...value, name: value.name.trim(), taxId: value.taxId.toUpperCase(), contactWhatsApp: value.contactWhatsApp || null,
+      }));
+      this.auth.updateProfile({ organizationName: settings.name, trackExpenses: settings.trackExpenses,
+        contactWhatsApp: settings.contactWhatsApp });
+      this.organization.patchValue({ ...settings, contactWhatsApp: settings.contactWhatsApp ?? '' });
       this.toast.show('Configuración de la organización guardada.');
     });
   }

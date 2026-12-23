@@ -53,6 +53,11 @@
         <form [formGroup]="organization" (ngSubmit)="saveOrganization()" class="field-grid" novalidate>
           <label class="field">Nombre de la inmobiliaria<input formControlName="name" maxlength="200" required /></label>
           <label class="field">RFC<input class="uppercase" formControlName="taxId" maxlength="13" required /></label>
+          <label class="field span-2">WhatsApp de la administración (opcional)
+            <input type="tel" autocomplete="tel" formControlName="contactWhatsApp" maxlength="16"
+              [attr.aria-invalid]="organization.controls.contactWhatsApp.touched && organization.controls.contactWhatsApp.invalid" />
+            <span class="hint">10 dígitos con prefijo 52 o +52 opcional. Se mostrará a los inquilinos en su portal.</span>
+          </label>
           <label class="field !flex items-center gap-2 span-2">
             <input type="checkbox" role="switch" formControlName="trackExpenses" /> Activar control de gastos y utilidad neta
           </label>

@@ -10,7 +10,7 @@ public sealed record ExtraordinaryChargeRequest(Guid ContractId, string BillingP
     string Concept, string? Description, decimal Amount);
 public sealed record ManualLateFeeRequest(decimal Amount);
 public sealed record RenewContractRequest(DateOnly StartDate, DateOnly EndDate, decimal? IncreasePercentage, LeaseTerms? Terms);
-public sealed record OrganizationSettingsRequest(string Name, string TaxId, bool TrackExpenses);
+public sealed record OrganizationSettingsRequest(string Name, string TaxId, bool TrackExpenses, string? ContactWhatsApp = null);
 public sealed record ExpenseRequest(Guid? PropertyId, [property: JsonRequired] ExpenseCategory Category, string Description,
     decimal Amount, DateOnly ExpenseDate, string? Reference);
 public sealed record ProfileRequest(string FullName);
@@ -54,6 +54,9 @@ public sealed class OrganizationSettingsValidator : AbstractValidator<Organizati
     {
         RuleFor(x => x.Name).NotEmpty().MaximumLength(200);
         RuleFor(x => x.TaxId).NotEmpty().MaximumLength(13).Matches(InputRules.RfcPattern, RegexOptions.IgnoreCase);
+        RuleFor(x => x.ContactWhatsApp).MaximumLength(Organization.MaxContactWhatsAppLength)
+            .Must(phone => string.IsNullOrWhiteSpace(phone) || Regex.IsMatch(phone.Trim(), InputRules.PhonePattern))
+            .WithMessage("Escribe 10 dígitos de México con prefijo 52 o +52 opcional.");
     }
 }
 

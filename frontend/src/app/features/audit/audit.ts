@@ -25,7 +25,7 @@ const fields: Record<string, string> = {
   PaidAmount: 'Total abonado', LastPaymentAt: 'Último pago',
   Kind: 'Tipo de cargo', Concept: 'Concepto', Description: 'Descripción', Category: 'Categoría',
   ExpenseDate: 'Fecha del gasto', PropertyId: 'Propiedad', RenewedFromId: 'Contrato anterior',
-  TrackExpenses: 'Control de gastos', TaxId: 'RFC', Name: 'Nombre',
+  TrackExpenses: 'Control de gastos', TaxId: 'RFC', Name: 'Nombre', ContactWhatsApp: 'WhatsApp de administración',
 };
 const statuses: Record<string, string[]> = {
   Contract: ['Active', 'ExpiringSoon', 'Expired', 'Terminated'],
