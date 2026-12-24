@@ -1,5 +1,7 @@
 # RentaFlow
 
+[![CI](https://github.com/Javierszn/RentaFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/Javierszn/RentaFlow/actions/workflows/ci.yml)
+
 Aplicación SaaS para gestionar arrendamientos comerciales en México. Incluye un frontend Angular, una API .NET 8 con SQL Server y una inmobiliaria de demostración en San Luis Potosí. Administra propiedades, unidades, contratos, cargos en MXN, comprobantes, recibos PDF y reportes de cobranza con un PAC simulado para el flujo de CFDI 4.0.
 
 ## Inicio rápido con Docker
