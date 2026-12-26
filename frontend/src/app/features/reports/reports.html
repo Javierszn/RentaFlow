@@ -1,24 +1,24 @@
 <header class="page-head">
-  <div><h1>Reportes</h1><p>Consulta y exporta el corte de cobranza de tu organización.</p></div>
-  <div class="flex flex-wrap gap-2">
+  <div><h1>Reportes</h1><p>Corte de cobranza</p></div>
+  <div class="report-actions" role="group" aria-label="Exportar corte">
     @for (format of formats; track format.value) {
       <button class="btn" [class.btn-primary]="format.value === 'xlsx'" [class.btn-secondary]="format.value !== 'xlsx'"
-        type="button" [disabled]="!!exporting() || !!rangeIssue()" (click)="export(format.value)">
+        type="button" [attr.aria-label]="format.label" [disabled]="!!exporting() || !!rangeIssue()" (click)="export(format.value)">
         <rf-icon [name]="exporting() === format.value ? 'LoaderCircle' : 'ArrowDownToLine'"
-          [class.animate-spin]="exporting() === format.value" [size]="16" />{{ format.label }}
+          [class.animate-spin]="exporting() === format.value" [size]="16" />
+        {{ exporting() === format.value ? 'Exportando…' : format.value === 'xlsx' ? 'Excel' : format.value.toUpperCase() }}
       </button>
     }
   </div>
 </header>
 
-<section class="panel mb-5 px-4 py-3" aria-label="Filtros de reporte">
-  <div class="flex flex-wrap gap-1.5" aria-label="Rangos rápidos">
+<section class="panel report-controls" aria-label="Filtros de reporte">
+  <div class="report-presets" role="group" aria-label="Rangos rápidos">
     @for (option of presets; track option.value) {
-      <button class="btn" [class.btn-primary]="preset() === option.value" [class.btn-secondary]="preset() !== option.value"
-        type="button" [attr.aria-pressed]="preset() === option.value" (click)="choose(option.value)">{{ option.label }}</button>
+      <button type="button" [attr.aria-pressed]="preset() === option.value" (click)="choose(option.value)">{{ option.label }}</button>
     }
   </div>
-  <div class="filters !px-0 !pb-0 !mb-0">
+  <div class="filters">
     @if (preset() === 'custom') {
       <label class="field">Desde<input type="date" #start [value]="from()" (change)="from.set(start.value); page.set(1)" /></label>
       <label class="field">Hasta<input type="date" #end [value]="to()" (change)="to.set(end.value); page.set(1)" /></label>
@@ -30,7 +30,7 @@
     </label>
     <label class="field">Propiedad
       <select #property [value]="propertyId()" (change)="propertyId.set(property.value); page.set(1)">
-        <option value="">Todas las propiedades</option>
+        <option value="">Todas</option>
         @if (properties.hasValue()) {
           @for (item of properties.value(); track item.id) { <option [value]="item.id">{{ item.name }}</option> }
         }
@@ -38,7 +38,7 @@
     </label>
     <label class="field">Estatus
       <select #state [value]="status() ?? ''" (change)="setStatus(state.value)">
-        <option value="">Todos los estatus</option>
+        <option value="">Todos</option>
         @for (option of statuses; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
       </select>
     </label>
@@ -61,13 +61,13 @@
       <rf-kpi label="Vencido" [value]="data.summary.overdueBalance | mxn" note="Saldo impago fuera de plazo" icon="Clock3" tone="amber" />
     </div>
     @if (data.expensesTotal !== null && data.netIncome !== null) {
-      <section class="grid grid-cols-2 gap-3 mb-5" aria-label="Gastos y utilidad">
+      <section class="kpi-grid kpi-grid-secondary" aria-label="Gastos y utilidad">
         <rf-kpi label="Gastos del periodo" [value]="data.expensesTotal | mxn" note="Por fecha de gasto" icon="Receipt" tone="amber" />
         <rf-kpi label="Utilidad neta" [value]="data.netIncome | mxn" note="Cobrado − gastos" icon="Banknote" tone="mint" />
       </section>
     }
     <section class="panel">
-      <header class="panel-head"><div><h2>Detalle de cargos</h2>
+      <header class="panel-head"><div><h2 id="report-rows">Detalle de cargos</h2>
         <p>{{ data.summary.totalCharges }} {{ data.summary.totalCharges === 1 ? 'cargo' : 'cargos' }}
           @if (from() && to()) { · {{ from() | localDate }} a {{ to() | localDate }} }
           @else if (from()) { · Desde {{ from() | localDate }} }
@@ -76,28 +76,38 @@
         </p>
       </div></header>
       @if (data.rows.length) {
-        <div class="table-scroll"><table class="data">
-          <thead><tr><th>Propiedad / Unidad</th><th>Arrendatario / RFC</th><th>Periodo / Vencimiento</th><th>Concepto</th><th>Desglose</th>
-            <th>Total</th><th>Pagado</th><th>Saldo</th><th>Estatus</th><th>Último pago</th></tr></thead>
-          <tbody>
+        <div class="table-scroll ledger" tabindex="0" role="region" aria-labelledby="report-rows">
+        <table class="data data-ledger" role="table" aria-labelledby="report-rows">
+          <thead role="rowgroup"><tr role="row">
+            <th scope="col" role="columnheader">Arrendatario / Unidad</th><th scope="col" role="columnheader">Periodo / Vencimiento</th>
+            <th scope="col" role="columnheader">Concepto / Desglose</th>
+            <th scope="col" role="columnheader" class="entry-number">Total</th><th scope="col" role="columnheader" class="entry-number">Pagado</th>
+            <th scope="col" role="columnheader" class="entry-number">Saldo</th><th scope="col" role="columnheader">Estatus</th>
+            <th scope="col" role="columnheader">Último pago</th>
+          </tr></thead>
+          <tbody role="rowgroup">
             @for (row of data.rows; track row.chargeId) {
-              <tr>
-                <td><strong>{{ row.propertyName }}</strong><small>{{ row.unitCode }}</small></td>
-                <td><strong>{{ row.leaseTenantName }}</strong><small>{{ row.rfc }}</small></td>
-                <td class="whitespace-nowrap">{{ row.billingPeriod | period }}<small>{{ row.dueDate | localDate }}</small></td>
-                <td><span class="charge-concept" [class.charge-concept-extra]="row.kind === 'Extraordinary'">{{ row.concept }}</span>
-                  @if (row.description) { <small>{{ row.description }}</small> }</td>
-                <td class="whitespace-nowrap">
+              <tr role="row">
+                <td role="cell" class="entry-identity">
+                  <strong>{{ row.leaseTenantName }}</strong><small>{{ row.rfc }}</small>
+                  <div class="entry-property"><span class="unit-plate">{{ row.unitCode }}</span><small>{{ row.propertyName }}</small></div>
+                </td>
+                <td role="cell" data-label="Periodo / Vencimiento">{{ row.billingPeriod | period }}<small>{{ row.dueDate | localDate }}</small></td>
+                <td role="cell" data-label="Concepto / Desglose">
+                  <span class="charge-concept" [class.charge-concept-extra]="row.kind === 'Extraordinary'">{{ row.concept }}</span>
+                  @if (row.description) { <small class="entry-detail">{{ row.description }}</small> }
+                  <div class="entry-breakdown">
                   @if (row.kind === 'MonthlyRent') {
                     <small>Renta {{ row.baseRentAmount | mxn }}</small><small>Mant. {{ row.maintenanceAmount | mxn }}</small>
                   } @else { <small>Importe {{ row.totalAmount - row.lateFeeAmount | mxn }}</small> }
                   <small>Mora {{ row.lateFeeAmount | mxn }}</small>
+                  </div>
                 </td>
-                <td class="whitespace-nowrap">{{ row.totalAmount | mxn }}</td>
-                <td class="whitespace-nowrap">{{ row.paidAmount | mxn }}</td>
-                <td class="whitespace-nowrap"><strong>{{ row.balanceRemaining | mxn }}</strong></td>
-                <td><rf-status [value]="row.status" /></td>
-                <td class="whitespace-nowrap">{{ row.lastPaymentAt | localDate }}</td>
+                <td role="cell" data-label="Total" class="entry-number">{{ row.totalAmount | mxn }}</td>
+                <td role="cell" data-label="Pagado" class="entry-number">{{ row.paidAmount | mxn }}</td>
+                <td role="cell" data-label="Saldo" class="entry-number entry-emphasis"><strong>{{ row.balanceRemaining | mxn }}</strong></td>
+                <td role="cell" data-label="Estatus"><rf-status [value]="row.status" /></td>
+                <td role="cell" data-label="Último pago" class="whitespace-nowrap">{{ row.lastPaymentAt | localDate }}</td>
               </tr>
             }
           </tbody>

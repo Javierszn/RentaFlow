@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using RentaFlow.Domain;
 
 namespace RentaFlow.Application;
@@ -144,12 +145,17 @@ public sealed class LocalAssistant(IAppData data, ReportingService reports, IBus
             if (Has(text, "por vencer", "por expirar", "por terminar", "por caducar", "por acabar", "a punto de", "proxim",
                     "van a", "va a", "vencera", "expirara", "terminara", "caducara", "acabara", "finalizara"))
                 return AssistantIntent.Expirations;
-            if (Has(text, "acabo", "acabaron", "acabad", "termino", "terminaron", "terminad", "caduc", "vencio", "vencieron",
+            if (Has(text, "acabo", "acabaron", "acabad", "termino", "terminaron", "terminad", "caduco", "caducaron",
+                    "caducad", "vencio", "vencieron",
                     "vencid", "expiro", "expiraron", "expirad", "finalizo", "finalizaron", "finalizad", "cerrad"))
                 return AssistantIntent.ClosedContracts;
-            if (Has(text, "venc", "expir", "renov", "termin", "acab", "finaliz"))
+            if (Has(text, "venc", "expir", "renov", "termin", "caduc", "acab", "finaliz"))
                 return AssistantIntent.Expirations;
         }
+        if (Regex.IsMatch(text.Trim().Trim('¿', '?', '¡', '!', '.'),
+                "^(?:(?:cuales|cuantos|que)\\s+)?(?:ya\\s+)?(?:terminaron|caducad[oa]s?|expiraron|se acab(?:o|aron))$",
+                RegexOptions.CultureInvariant))
+            return AssistantIntent.ClosedContracts;
         if (Has(text, "disponibl", "desocupad", "vacante")) return AssistantIntent.AvailableUnits;
         if (Has(text, "financ", "ingreso", "gasto", "utilidad", "egreso", "cobrado")) return AssistantIntent.Finance;
         if (Has(text, "debe", "saldo", "cartera", "pendient", "moros", "vencid", "atrasad", "adeud")) return AssistantIntent.Debts;

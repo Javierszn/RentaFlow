@@ -1,41 +1,48 @@
 <header class="page-head">
-  <div><h1>Cobranza</h1><p>Registra pagos y abonos, revisa comprobantes y emite recibos por periodo.</p></div>
+  <div><h1>Cobranza</h1><p>Cargos, pagos y comprobantes</p></div>
   <button class="btn btn-secondary" type="button" [disabled]="!contracts.hasValue() || !contracts.value().length"
     (click)="chargeEditor.set('extraordinary')"><rf-icon name="Plus" [size]="17" />Cargo extraordinario</button>
 </header>
-<div class="panel filters">
+<div class="panel filters period-filters">
   <label class="field">Periodo<input type="month" [value]="month()" #period (change)="setMonth(period.value)" /></label>
   <label class="field">Estatus<select #state [value]="status()" (change)="setStatus(state.value)">
-    <option value="">Todos los estatus</option>@for (option of options; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
+    <option value="">Todos</option>@for (option of options; track option) { <option [value]="option">{{ statusLabel(option) }}</option> }
   </select></label>
 </div>
 <section class="panel">
-  <header class="panel-head"><div><h2>Cargos del periodo</h2><p>{{ month() | period }} · {{ filtered().length }} cargos</p></div>
+  <header class="panel-head"><div><h2 id="period-charges">Cargos del periodo</h2><p>{{ month() | period }} · {{ filtered().length }} {{ filtered().length === 1 ? 'cargo' : 'cargos' }}</p></div>
     @if (contracts.error()) { <button type="button" class="btn btn-text" (click)="contracts.reload()">Reintentar datos del contrato</button> }
   </header>
   @if (charges.error()) { <rf-state kind="error" title="No se pudieron cargar los cargos" (retry)="charges.reload()" /> }
   @else if (charges.isLoading()) { <rf-state kind="loading" title="Cargando cargos…" /> }
   @else if (visible().length) {
-    <div class="table-scroll"><table class="data">
-      <thead><tr><th>Arrendatario / Unidad</th><th>Concepto</th><th>Vencimiento</th><th>Total</th><th>Pagado</th><th>Saldo pendiente</th><th>Estatus</th><th>Acciones</th></tr></thead>
-      <tbody>
+    <div class="table-scroll ledger" tabindex="0" role="region" aria-labelledby="period-charges">
+    <table class="data data-ledger" role="table" aria-labelledby="period-charges">
+      <thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader">Arrendatario / Unidad</th><th scope="col" role="columnheader">Concepto</th>
+        <th scope="col" role="columnheader">Vencimiento</th><th scope="col" role="columnheader" class="entry-number">Total</th>
+        <th scope="col" role="columnheader" class="entry-number">Pagado</th><th scope="col" role="columnheader" class="entry-number">Saldo pendiente</th>
+        <th scope="col" role="columnheader">Estatus</th><th scope="col" role="columnheader">Acciones</th>
+      </tr></thead>
+      <tbody role="rowgroup">
         @for (charge of visible(); track charge.id) {
           @let contract = contractMap().get(charge.contractId);
-          <tr>
-            <td><strong>{{ contract?.leaseTenantName ?? 'Contrato ' + charge.contractId.slice(0, 8) }}</strong>
-              @if (contract) { <small>{{ contract.unitCode }} · {{ contract.propertyName }}</small> }</td>
-            <td><span class="charge-concept" [class.charge-concept-extra]="charge.kind === 'Extraordinary'">{{ charge.concept }}</span>
-              @if (charge.description) { <small>{{ charge.description }}</small> }</td>
-            <td class="whitespace-nowrap">{{ charge.dueDate | localDate }}</td>
-            <td class="whitespace-nowrap"><strong>{{ charge.totalAmount | mxn }}</strong>
+          <tr role="row">
+            <td role="cell" class="entry-identity"><strong>{{ contract?.leaseTenantName ?? 'Contrato ' + charge.contractId.slice(0, 8) }}</strong>
+              @if (contract) { <div class="entry-property"><span class="unit-plate">{{ contract.unitCode }}</span><small>{{ contract.propertyName }}</small></div> }</td>
+            <td role="cell" data-label="Concepto"><span class="charge-concept" [class.charge-concept-extra]="charge.kind === 'Extraordinary'">{{ charge.concept }}</span>
+              @if (charge.description) { <small class="entry-detail">{{ charge.description }}</small> }</td>
+            <td role="cell" data-label="Vencimiento" class="whitespace-nowrap">{{ charge.dueDate | localDate }}</td>
+            <td role="cell" data-label="Total" class="entry-number"><strong>{{ charge.totalAmount | mxn }}</strong>
               @if (charge.lateFeeAmount > 0) { <small>Mora {{ charge.lateFeeAmount | mxn }}</small> }</td>
-            <td class="whitespace-nowrap">{{ charge.paidAmount | mxn }}</td>
-            <td class="whitespace-nowrap"><strong>{{ charge.balanceRemaining | mxn }}</strong></td>
-            <td><rf-status [value]="charge.status" /></td>
-            <td>
-              <div class="flex flex-wrap gap-1 min-w-[210px]">
+            <td role="cell" data-label="Pagado" class="entry-number">{{ charge.paidAmount | mxn }}</td>
+            <td role="cell" data-label="Saldo pendiente" class="entry-number entry-emphasis"><strong>{{ charge.balanceRemaining | mxn }}</strong></td>
+            <td role="cell" data-label="Estatus"><rf-status [value]="charge.status" /></td>
+            <td role="cell" class="entry-controls">
+              <div class="entry-actions">
                 @if (charge.receiptUploadedAt) {
-                  <button type="button" class="btn btn-secondary" (click)="review.set(charge)"><rf-icon name="Eye" [size]="15" />{{ charge.status === 'UnderReview' ? 'Revisar' : 'Comprobante' }}</button>
+                  <button type="button" class="btn" [class.btn-primary]="charge.status === 'UnderReview'" [class.btn-secondary]="charge.status !== 'UnderReview'"
+                    (click)="review.set(charge)"><rf-icon name="Eye" [size]="15" />{{ charge.status === 'UnderReview' ? 'Revisar' : 'Comprobante' }}</button>
                 }
                 @if (charge.balanceRemaining > 0 && charge.status !== 'UnderReview' && charge.status !== 'Paid') {
                   <button type="button" class="btn btn-primary" (click)="payment.set(charge)"><rf-icon name="Banknote" [size]="15" />Registrar pago</button>

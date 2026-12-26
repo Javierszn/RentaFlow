@@ -26,9 +26,15 @@ public sealed class AssistantIntentTests
     [InlineData("¿Qué arrendamientos caducaron?", AssistantIntent.ClosedContracts)]
     [InlineData("¿Cuál de los contratos venció?", AssistantIntent.ClosedContracts)]
     [InlineData("Contratos vencidos y expirados", AssistantIntent.ClosedContracts)]
+    [InlineData("¿A quién se le acabó el contrato?", AssistantIntent.ClosedContracts)]
+    [InlineData("¿Cuáles terminaron?", AssistantIntent.ClosedContracts)]
+    [InlineData("caducados", AssistantIntent.ClosedContracts)]
+    [InlineData("¿Ya expiraron?", AssistantIntent.ClosedContracts)]
+    [InlineData("Contratos que caducan este mes", AssistantIntent.Expirations)]
     [InlineData("Contratos que caducarán en 60 días", AssistantIntent.Expirations)]
     [InlineData("¿Qué contratos están por terminar?", AssistantIntent.Expirations)]
     [InlineData("Cargos vencidos", AssistantIntent.Debts)]
+    [InlineData("Facturas que expiraron", AssistantIntent.Unknown)]
     [InlineData("¿Me haces la radiografía de julio?", AssistantIntent.Unknown)]
     public void DistinguishesClosedContractsFromUpcomingContractsAndOverdueCharges(string question, AssistantIntent intent) =>
         LocalAssistant.Classify(question).Should().Be(intent);

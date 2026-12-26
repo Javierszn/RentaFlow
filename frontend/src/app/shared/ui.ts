@@ -34,7 +34,7 @@ export class StatePanel {
 @Component({
   selector: 'rf-kpi', imports: [Icon],
   template: `
-    <article class="kpi">
+    <article class="kpi" [attr.data-tone]="tone()">
       <div class="flex items-center justify-between gap-2">
         <span class="kpi-label">{{ label() }}</span>
         <span class="kpi-icon" [attr.data-tone]="tone()"><rf-icon [name]="icon()" [size]="19" /></span>

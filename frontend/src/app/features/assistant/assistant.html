@@ -1,6 +1,6 @@
 @if (open()) {
   <rf-modal title="Copiloto IA" description="Consulta la operación de tu organización." [drawer]="true" (closed)="close()">
-    <div class="flex flex-wrap gap-2 mb-4" aria-label="Consultas rápidas">
+    <div class="grid grid-cols-2 gap-2 mb-4" role="group" aria-label="Consultas rápidas">
       @for (prompt of prompts; track prompt) {
         <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="ask(prompt)">{{ prompt }}</button>
       }
@@ -8,7 +8,7 @@
     <form (submit)="$event.preventDefault(); ask(question())">
       <label class="field">Tu consulta
         <textarea rows="2" maxlength="600" [value]="question()" (input)="question.set(query.value)" #query
-          placeholder="¿Qué unidades están disponibles?"></textarea>
+          placeholder="¿A quién se le acabó el contrato?"></textarea>
       </label>
       <div class="flex justify-end mt-2">
         <button class="btn btn-primary" type="submit" [disabled]="busy() || !question().trim()">
@@ -59,7 +59,7 @@
     }
   </rf-modal>
 } @else {
-  <button #launcher type="button" class="btn btn-primary assistant-launcher" (click)="open.set(true)">
+  <button #launcher type="button" class="btn btn-secondary assistant-launcher" (click)="open.set(true)">
     <rf-icon name="MessageCircle" [size]="18" />Copiloto IA
   </button>
 }

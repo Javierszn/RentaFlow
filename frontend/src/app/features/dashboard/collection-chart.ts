@@ -11,23 +11,23 @@ const baseline = 194;
   selector: 'rf-collection-chart', imports: [MxnPipe, PeriodPipe],
   template: `
     <div class="legend" aria-hidden="true">
-      <span><i style="background:#2b7957"></i>Cobrado</span>
-      <span><i style="background:#a5c9b3"></i>Pendiente</span>
-      <span><i style="background:#da995d"></i>Vencido</span>
+      <span><i class="chart-paid"></i>Cobrado</span>
+      <span><i class="chart-pending"></i>Pendiente</span>
+      <span><i class="chart-overdue"></i>Vencido</span>
     </div>
     <div class="px-2 sm:px-4">
       <svg viewBox="0 0 620 230" class="chart-svg" role="img" aria-label="Cobranza por mes, en pesos mexicanos">
         @for (tick of grid(); track tick.y) {
           <line x1="66" x2="600" [attr.y1]="tick.y" [attr.y2]="tick.y" stroke="#e5ede6" stroke-dasharray="3 4" />
-          <text x="59" [attr.y]="tick.y + 4" text-anchor="end" font-size="13" fill="#5a7365">{{ tick.label }}</text>
+          <text x="59" [attr.y]="tick.y + 4" text-anchor="end" font-size="13">{{ tick.label }}</text>
         }
         @for (bar of bars(); track bar.month) {
           <g>
             <title>{{ bar.month | period }} · Cobrado {{ bar.collectedAmount | mxn }} · Pendiente {{ bar.pendingAmount | mxn }} · Vencido {{ bar.overdueAmount | mxn }}</title>
-            <rect [attr.x]="bar.x" [attr.y]="bar.yPaid" width="33" [attr.height]="bar.paid" rx="4" fill="#2b7957" />
-            <rect [attr.x]="bar.x" [attr.y]="bar.yPending" width="33" [attr.height]="bar.pending" rx="4" fill="#a5c9b3" />
-            <rect [attr.x]="bar.x" [attr.y]="bar.yOverdue" width="33" [attr.height]="bar.overdue" rx="4" fill="#da995d" />
-            <text [attr.x]="bar.x + 16.5" y="218" text-anchor="middle" font-size="13" fill="#4f6b59">{{ bar.label }}</text>
+            <rect class="chart-paid" [attr.x]="bar.x" [attr.y]="bar.yPaid" width="33" [attr.height]="bar.paid" rx="2" />
+            <rect class="chart-pending" [attr.x]="bar.x" [attr.y]="bar.yPending" width="33" [attr.height]="bar.pending" rx="2" />
+            <rect class="chart-overdue" [attr.x]="bar.x" [attr.y]="bar.yOverdue" width="33" [attr.height]="bar.overdue" rx="2" />
+            <text [attr.x]="bar.x + 16.5" y="218" text-anchor="middle" font-size="13">{{ bar.label }}</text>
           </g>
         }
       </svg>

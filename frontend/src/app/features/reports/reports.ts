@@ -12,8 +12,8 @@ import { rangeForPreset, ReportPreset } from './report-range';
 const presets: ReadonlyArray<{ value: ReportPreset; label: string }> = [
   { value: 'today', label: 'Hoy' }, { value: 'yesterday', label: 'Ayer' },
   { value: 'week', label: 'Últimos 7 días' }, { value: 'month', label: 'Este mes' },
-  { value: 'lastMonth', label: 'Mes pasado' }, { value: 'custom', label: 'Rango personalizado' },
-  { value: 'all', label: 'Todos (histórico)' },
+  { value: 'lastMonth', label: 'Mes pasado' }, { value: 'custom', label: 'Personalizado' },
+  { value: 'all', label: 'Histórico' },
 ];
 
 const dateFields: ReadonlyArray<{ value: ChargeDateField; label: string }> = [

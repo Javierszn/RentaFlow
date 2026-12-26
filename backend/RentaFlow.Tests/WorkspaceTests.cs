@@ -270,6 +270,8 @@ public sealed partial class ApiTests
         closed.Rows.Should().SatisfyRespectively(
             row => { row.Detail.Should().EndWith("TERMINADO · Terminado"); row.Date.Should().Be(today); },
             row => { row.Detail.Should().EndWith("OF-201 · Vencido"); row.Date.Should().Be(expired.EndDate); });
+        var shorthand = await PostAsync<AssistantReply>(admin, ask, new AssistantRequest("¿Cuáles terminaron?"));
+        shorthand.Should().BeEquivalentTo(closed);
         var next = await PostAsync<AssistantReply>(admin, ask, new AssistantRequest("¿Qué contratos están por terminar?"));
         next.Rows.Should().ContainSingle(x => x.Detail.EndsWith("PROXIMO") && x.Date == today.AddDays(5));
 
@@ -314,6 +316,9 @@ public sealed partial class ApiTests
 
         await ExpectAsync(admin.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = "4449876543" }, Json),
             HttpStatusCode.OK);
+        (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().Be("524449876543");
+        await ExpectAsync(other.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = "525512345678" }, Json), HttpStatusCode.OK);
+        (await GetAsync<SessionView>(other, sessionPath)).ContactWhatsApp.Should().Be("525512345678");
         (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().Be("524449876543");
         await ExpectAsync(admin.PutAsJsonAsync(settingsPath, settings with { ContactWhatsApp = null }, Json), HttpStatusCode.OK);
         (await GetAsync<SessionView>(tenant, sessionPath)).ContactWhatsApp.Should().BeNull();

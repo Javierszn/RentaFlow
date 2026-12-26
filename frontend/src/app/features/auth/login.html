@@ -3,7 +3,7 @@
     <div class="login-brand"><rf-brand /></div>
     <div class="login-content">
       <h1 id="login-title">Inicia sesión</h1>
-      <p class="login-intro">Accede a tu espacio de gestión de arrendamientos.</p>
+      <p class="login-intro">Accede al espacio de tu organización.</p>
       <form class="space-y-4" [formGroup]="form" (ngSubmit)="submit()" novalidate>
         <label class="field">Correo electrónico
           <input type="email" formControlName="email" autocomplete="username" placeholder="nombre@empresa.mx"
@@ -12,7 +12,7 @@
         </label>
         <label class="field">Contraseña
           <span class="password-field">
-            <input [type]="visible() ? 'text' : 'password'" formControlName="password" autocomplete="current-password" placeholder="Ingresa tu contraseña"
+            <input [type]="visible() ? 'text' : 'password'" formControlName="password" autocomplete="current-password"
               [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid" />
             <button class="icon-button" type="button" [attr.aria-label]="visible() ? 'Ocultar contraseña' : 'Mostrar contraseña'" (click)="visible.set(!visible())"><rf-icon [name]="visible() ? 'EyeOff' : 'Eye'" [size]="17" /></button>
           </span>

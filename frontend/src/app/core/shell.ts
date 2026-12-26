@@ -1,7 +1,6 @@
-import { Component, computed, inject, signal } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { filter, firstValueFrom, map } from 'rxjs';
+import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { firstValueFrom } from 'rxjs';
 import { AuthService } from './auth.service';
 import { Role } from './api.models';
 import { Icon, IconName } from '../shared/icon';
@@ -27,11 +26,11 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
   selector: 'rf-shell', imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon, Brand, AssistantLauncher],
   template: `
     <a class="skip-link" href="#main-content">Ir al contenido</a>
-    @if (opened()) { <button type="button" class="nav-scrim" aria-label="Cerrar menú" (click)="opened.set(false)"></button> }
+    @if (opened()) { <button type="button" class="nav-scrim" aria-label="Cerrar menú" tabindex="-1" (click)="closeMenu()"></button> }
     <div class="shell">
-      <aside class="sidebar" [class.sidebar-open]="opened()" id="sidebar">
-        <div class="flex items-center justify-between"><rf-brand />
-          <button type="button" class="icon-button mobile-only" aria-label="Cerrar menú" (click)="opened.set(false)"><rf-icon name="X" /></button>
+      <aside class="sidebar" [class.sidebar-open]="opened()" id="sidebar" (keydown.escape)="closeMenu()">
+        <div class="sidebar-brand flex items-center justify-between"><rf-brand />
+          <button #menuClose type="button" class="icon-button mobile-only" aria-label="Cerrar menú" (click)="closeMenu()"><rf-icon name="X" /></button>
         </div>
         @if (auth.profile(); as profile) {
           <div class="organization">
@@ -40,9 +39,8 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
           </div>
         }
         <nav aria-label="Navegación principal" class="side-nav">
-          <span class="nav-caption">{{ auth.role() === 'Tenant' ? 'Cuenta' : 'Operación' }}</span>
           @for (link of menu(); track link.path) {
-            <a [routerLink]="link.path" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="opened.set(false)">
+            <a [routerLink]="link.path" routerLinkActive="selected" ariaCurrentWhenActive="page" (click)="closeMenu()">
               <rf-icon [name]="link.icon" [size]="19" /><span>{{ link.label }}</span>
             </a>
           }
@@ -56,13 +54,11 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
       <div class="shell-main">
         <header class="topbar">
           <div class="flex items-center gap-3 min-w-0">
-            <button type="button" class="icon-button mobile-only" aria-label="Abrir menú" aria-controls="sidebar"
-              [attr.aria-expanded]="opened()" (click)="opened.set(!opened())"><rf-icon name="Menu" /></button>
+            <button #menuButton type="button" class="icon-button mobile-only" aria-label="Abrir menú" aria-controls="sidebar"
+              [attr.aria-expanded]="opened()" (click)="openMenu()"><rf-icon name="Menu" /></button>
             <div class="topbar-location">
-              <div class="breadcrumb">
-                <rf-icon name="House" [size]="16" /><rf-icon name="ChevronRight" [size]="14" /><strong>{{ section() }}</strong>
-              </div>
-              <span class="topbar-organization" [title]="auth.profile()?.organizationName">{{ auth.profile()?.organizationName }}</span>
+              <span>Organización</span>
+              <strong class="topbar-organization" [title]="auth.profile()?.organizationName">{{ auth.profile()?.organizationName }}</strong>
             </div>
           </div>
           @if (auth.profile(); as profile) {
@@ -87,13 +83,11 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
 export class Shell {
   protected readonly auth = inject(AuthService);
   protected readonly avatar = inject(AvatarStore);
-  private readonly router = inject(Router);
+  private readonly injector = inject(Injector);
+  private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
+  private readonly menuClose = viewChild<ElementRef<HTMLButtonElement>>('menuClose');
   protected readonly opened = signal(false);
   protected readonly leaving = signal(false);
-  protected readonly section = toSignal(this.router.events.pipe(
-    filter(event => event instanceof NavigationEnd),
-    map(event => links.find(link => event.urlAfterRedirects.split('?')[0] === link.path)?.label ?? 'Mi perfil'),
-  ), { initialValue: 'Mi perfil' });
   protected readonly roleTitle = statusLabel;
   protected readonly menu = computed(() => {
     const role = this.auth.role();
@@ -106,6 +100,17 @@ export class Shell {
   });
   protected readonly initials = computed(() => this.auth.profile()?.fullName.trim().split(/\s+/).slice(0, 2)
     .map(word => word[0]?.toUpperCase()).join('') ?? '');
+
+  protected openMenu(): void {
+    this.opened.set(true);
+    afterNextRender(() => this.menuClose()?.nativeElement.focus(), { injector: this.injector });
+  }
+
+  protected closeMenu(): void {
+    if (!this.opened()) return;
+    this.opened.set(false);
+    this.menuButton()?.nativeElement.focus();
+  }
 
   protected async signOut(): Promise<void> {
     this.leaving.set(true);

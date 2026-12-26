@@ -1,9 +1,9 @@
 <header class="page-head">
-  <div><h1>Contratos</h1><p>Consulta la vigencia y las condiciones de tus arrendamientos.</p></div>
+  <div><h1>Contratos</h1><p>Vigencias y condiciones de arrendamiento</p></div>
   @if (admin()) { <button class="btn btn-primary" type="button" (click)="editor.set('new')"><rf-icon name="Plus" [size]="17" />Nuevo contrato</button> }
 </header>
 <section class="panel">
-  <header class="panel-head"><div><h2>Contratos de arrendamiento</h2><p>{{ filtered().length }} {{ filtered().length === 1 ? 'contrato' : 'contratos' }}</p></div>
+  <header class="panel-head"><div><h2 id="lease-directory">Vigencias</h2><p>{{ filtered().length }} {{ filtered().length === 1 ? 'contrato' : 'contratos' }}</p></div>
     <label class="field">Estatus
       <select #state [value]="status()" (change)="status.set(state.value); page.set(1)">
         <option value="">Todos los estatus</option>
@@ -14,22 +14,34 @@
   @if (contracts.error()) { <rf-state kind="error" title="No se pudieron cargar los contratos" (retry)="contracts.reload()" /> }
   @else if (contracts.isLoading()) { <rf-state kind="loading" title="Cargando contratos…" /> }
   @else if (visible().length) {
-    <div class="table-scroll"><table class="data">
-      <thead><tr><th>Arrendatario</th><th>Unidad / Propiedad</th><th>Inicio</th><th>Fin</th><th>Renta mensual</th><th>Estatus</th>@if (admin()) { <th>Acciones</th> }</tr></thead>
-      <tbody>
+    <div class="table-scroll ledger" tabindex="0" role="region" aria-labelledby="lease-directory">
+    <table class="data data-ledger" role="table" aria-labelledby="lease-directory">
+      <thead role="rowgroup"><tr role="row">
+        <th scope="col" role="columnheader">Arrendatario</th><th scope="col" role="columnheader">Unidad / Propiedad</th>
+        <th scope="col" role="columnheader">Inicio</th><th scope="col" role="columnheader">Fin</th>
+        <th scope="col" role="columnheader" class="entry-number">Renta mensual</th><th scope="col" role="columnheader">Estatus</th>
+        @if (admin()) { <th scope="col" role="columnheader">Acciones</th> }
+      </tr></thead>
+      <tbody role="rowgroup">
         @for (row of visible(); track row.id) {
-          <tr><td><strong>{{ row.leaseTenantName }}</strong></td><td><strong>{{ row.unitCode }}</strong><small>{{ row.propertyName }}</small></td>
-            <td class="whitespace-nowrap">{{ row.startDate | localDate }}</td><td class="whitespace-nowrap">{{ (row.terminatedOn ?? row.endDate) | localDate }}</td>
-            <td class="whitespace-nowrap">{{ row.terms.monthlyRent | mxn }}</td><td><rf-status [value]="row.status" /></td>
+          <tr role="row">
+            <td role="cell" class="entry-identity"><strong>{{ row.leaseTenantName }}</strong></td>
+            <td role="cell" data-label="Unidad / Propiedad" class="entry-wide">
+              <span class="unit-plate">{{ row.unitCode }}</span><small class="entry-footer">{{ row.propertyName }}</small>
+            </td>
+            <td role="cell" data-label="Inicio" class="whitespace-nowrap">{{ row.startDate | localDate }}</td>
+            <td role="cell" data-label="Fin" class="whitespace-nowrap">{{ (row.terminatedOn ?? row.endDate) | localDate }}</td>
+            <td role="cell" data-label="Renta mensual" class="entry-number entry-emphasis"><strong>{{ row.terms.monthlyRent | mxn }}</strong></td>
+            <td role="cell" data-label="Estatus"><rf-status [value]="row.status" /></td>
             @if (admin()) {
-              <td>
-                <div class="flex flex-wrap gap-1.5 min-w-[145px]">
+              <td role="cell" class="entry-controls">
+                <div class="entry-actions">
                   @if (row.status === 'Active' || row.status === 'ExpiringSoon' || row.status === 'Expired') {
                     <button class="btn btn-secondary" type="button" (click)="renewing.set(row)">Renovar</button>
                   }
                   @if (row.status === 'Active' || row.status === 'ExpiringSoon') {
                     <button class="btn btn-text" type="button" (click)="editor.set(row)">Modificar condiciones</button>
-                    <button class="btn btn-danger" type="button" (click)="confirmEnding(row)">Terminar contrato</button>
+                    <button class="btn btn-danger-text" type="button" (click)="confirmEnding(row)">Terminar contrato</button>
                   }
                 </div>
               </td>
