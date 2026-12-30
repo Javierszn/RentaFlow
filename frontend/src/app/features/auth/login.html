@@ -16,7 +16,7 @@
               [attr.aria-invalid]="form.controls.password.touched && form.controls.password.invalid" />
             <button class="icon-button" type="button" [attr.aria-label]="visible() ? 'Ocultar contraseña' : 'Mostrar contraseña'" (click)="visible.set(!visible())"><rf-icon [name]="visible() ? 'EyeOff' : 'Eye'" [size]="17" /></button>
           </span>
-          @if (form.controls.password.touched && form.controls.password.invalid) { <span class="field-error">Ingresa tu contraseña de hasta 72 bytes.</span> }
+          @if (form.controls.password.touched && form.controls.password.invalid) { <span class="field-error">Ingresa tu contraseña (máximo 72 caracteres).</span> }
         </label>
         <details class="org-option">
           <summary>Usar otra organización</summary>

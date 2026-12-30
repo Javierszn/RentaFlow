@@ -1,6 +1,8 @@
 import { afterNextRender, Component, computed, ElementRef, inject, Injector, signal, viewChild } from '@angular/core';
+import { DOCUMENT } from '@angular/common';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, fromEvent, map } from 'rxjs';
 import { AuthService } from './auth.service';
 import { Role } from './api.models';
 import { Icon, IconName } from '../shared/icon';
@@ -25,10 +27,12 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
 @Component({
   selector: 'rf-shell', imports: [RouterLink, RouterLinkActive, RouterOutlet, Icon, Brand, AssistantLauncher],
   template: `
-    <a class="skip-link" href="#main-content">Ir al contenido</a>
-    @if (opened()) { <button type="button" class="nav-scrim" aria-label="Cerrar menú" tabindex="-1" (click)="closeMenu()"></button> }
+    <a class="skip-link" href="#main-content" [inert]="menuOpen()">Ir al contenido</a>
+    <button type="button" class="nav-scrim" [class.nav-scrim-open]="menuOpen()" [inert]="!menuOpen()"
+      aria-label="Cerrar menú" tabindex="-1" (click)="closeMenu()"></button>
     <div class="shell">
-      <aside class="sidebar" [class.sidebar-open]="opened()" id="sidebar" (keydown.escape)="closeMenu()">
+      <aside class="sidebar" [class.sidebar-open]="menuOpen()" [inert]="mobile() && !menuOpen()"
+        id="sidebar" (keydown.escape)="closeMenu()">
         <div class="sidebar-brand flex items-center justify-between"><rf-brand />
           <button #menuClose type="button" class="icon-button mobile-only" aria-label="Cerrar menú" (click)="closeMenu()"><rf-icon name="X" /></button>
         </div>
@@ -51,11 +55,11 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
           </button>
         </div>
       </aside>
-      <div class="shell-main">
+      <div class="shell-main" [inert]="menuOpen()">
         <header class="topbar">
           <div class="flex items-center gap-3 min-w-0">
             <button #menuButton type="button" class="icon-button mobile-only" aria-label="Abrir menú" aria-controls="sidebar"
-              [attr.aria-expanded]="opened()" (click)="openMenu()"><rf-icon name="Menu" /></button>
+              [attr.aria-expanded]="menuOpen()" (click)="openMenu()"><rf-icon name="Menu" /></button>
             <div class="topbar-location">
               <span>Organización</span>
               <strong class="topbar-organization" [title]="auth.profile()?.organizationName">{{ auth.profile()?.organizationName }}</strong>
@@ -76,7 +80,7 @@ const links: { path: string; label: string; icon: IconName; roles: readonly Role
       </div>
     </div>
     @if (staff()) {
-      @defer (on idle) { <rf-assistant /> }
+      @defer (on idle) { <rf-assistant [attr.inert]="menuOpen() ? '' : null" /> }
     }
   `,
 })
@@ -86,7 +90,12 @@ export class Shell {
   private readonly injector = inject(Injector);
   private readonly menuButton = viewChild<ElementRef<HTMLButtonElement>>('menuButton');
   private readonly menuClose = viewChild<ElementRef<HTMLButtonElement>>('menuClose');
-  protected readonly opened = signal(false);
+  private readonly opened = signal(false);
+  private readonly viewport = inject(DOCUMENT).defaultView?.matchMedia?.('(max-width: 980px)');
+  protected readonly mobile = this.viewport
+    ? toSignal(fromEvent<MediaQueryListEvent>(this.viewport, 'change').pipe(map(event => event.matches)), { initialValue: this.viewport.matches })
+    : signal(false).asReadonly();
+  protected readonly menuOpen = computed(() => this.mobile() && this.opened());
   protected readonly leaving = signal(false);
   protected readonly roleTitle = statusLabel;
   protected readonly menu = computed(() => {
@@ -109,7 +118,7 @@ export class Shell {
   protected closeMenu(): void {
     if (!this.opened()) return;
     this.opened.set(false);
-    this.menuButton()?.nativeElement.focus();
+    afterNextRender(() => this.menuButton()?.nativeElement.focus(), { injector: this.injector });
   }
 
   protected async signOut(): Promise<void> {

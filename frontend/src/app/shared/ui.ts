@@ -1,6 +1,8 @@
 import { AfterViewInit, Component, ElementRef, input, output, viewChild } from '@angular/core';
 import { Icon, IconName } from './icon';
 
+let dialogSequence = 0;
+
 @Component({
   selector: 'rf-brand', imports: [Icon],
   template: '<div class="brand"><span class="brand-mark"><rf-icon name="Building2" [size]="22" /></span><span>Renta<span class="brand-accent">Flow</span></span></div>',
@@ -56,9 +58,9 @@ export class KpiCard {
   selector: 'rf-modal', imports: [Icon],
   template: `
     <dialog #dialog class="dialog" [class.dialog-wide]="wide()" [class.dialog-drawer]="drawer()"
-      (cancel)="cancel($event)" aria-labelledby="dialog-title">
+      (cancel)="cancel($event)" [attr.aria-labelledby]="headingId">
       <div class="dialog-header">
-        <div><h2 id="dialog-title">{{ title() }}</h2>@if (description()) { <p>{{ description() }}</p> }</div>
+        <div><h2 [id]="headingId">{{ title() }}</h2>@if (description()) { <p>{{ description() }}</p> }</div>
         <button type="button" class="icon-button" aria-label="Cerrar ventana" [disabled]="busy()" (click)="closed.emit()"><rf-icon name="X" /></button>
       </div>
       <div class="dialog-body"><ng-content /></div>
@@ -70,11 +72,19 @@ export class Modal implements AfterViewInit {
   readonly description = input('');
   readonly wide = input(false);
   readonly drawer = input(false);
+  readonly initiallyOpen = input(true);
   readonly busy = input(false);
   readonly closed = output<void>();
+  protected readonly headingId = 'dialog-title-' + ++dialogSequence;
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
 
-  ngAfterViewInit(): void { this.dialog().nativeElement.showModal(); }
+  ngAfterViewInit(): void {
+    if (this.initiallyOpen()) this.show();
+  }
+
+  show(): void { this.dialog().nativeElement.showModal(); }
+  hide(): void { this.dialog().nativeElement.close(); }
+
   protected cancel(event: Event): void {
     event.preventDefault();
     if (!this.busy()) this.closed.emit();

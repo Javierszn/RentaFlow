@@ -14,6 +14,7 @@ import { Modal } from '../../shared/ui';
 export class AssistantLauncher {
   private readonly api = inject(ApiService);
   private readonly injector = inject(Injector);
+  private readonly drawer = viewChild.required(Modal);
   private readonly launcher = viewChild<ElementRef<HTMLButtonElement>>('launcher');
   protected readonly open = signal(false);
   protected readonly question = signal('');
@@ -24,9 +25,17 @@ export class AssistantLauncher {
   protected readonly prompts = ['¿Quién debe este mes?', 'Contratos por vencer', 'Resumen financiero del mes',
     'Redactar recordatorio de cobro'];
 
-  protected close(): void {
+  protected show(): void {
+    this.drawer().show();
+    this.open.set(true);
+  }
+
+  protected close(restoreFocus = true): void {
+    this.drawer().hide();
     this.open.set(false);
-    afterNextRender(() => this.launcher()?.nativeElement.focus(), { injector: this.injector });
+    if (restoreFocus) {
+      afterNextRender(() => this.launcher()?.nativeElement.focus(), { injector: this.injector });
+    }
   }
 
   protected async ask(question: string): Promise<void> {

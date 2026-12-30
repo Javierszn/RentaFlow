@@ -4,6 +4,18 @@
 
 Aplicación SaaS para gestionar arrendamientos comerciales en México. Incluye un frontend Angular, una API .NET 8 con SQL Server y una inmobiliaria de demostración en San Luis Potosí. Administra propiedades, unidades, contratos, cargos en MXN, comprobantes, recibos PDF y reportes de cobranza con un PAC simulado para el flujo de CFDI 4.0.
 
+## Vistas principales
+
+![Resumen ejecutivo de RentaFlow con KPIs en MXN, histórico de seis meses y contratos próximos a vencer](docs/screenshots/dashboard.jpg)
+
+| Inicio de sesión | Cobranza y seguimiento |
+| --- | --- |
+| ![Inicio de sesión de RentaFlow con accesos rápidos demo](docs/screenshots/login.jpg) | ![Tabla de cobranza con estatus de pago, mora y acciones](docs/screenshots/cobranza.jpg) |
+
+| Revisión de comprobantes | Reportes y exportaciones |
+| --- | --- |
+| ![Modal de revisión de comprobante PDF antes de aprobar o rechazar](docs/screenshots/revision.jpg) | ![Módulo de reportes por fecha, propiedad y estatus con exportación](docs/screenshots/reportes.jpg) |
+
 ## Inicio rápido con Docker
 
 Se requiere Docker Compose y un entorno Linux x86-64 para el contenedor de SQL Server. Ejecuta estos comandos desde la raíz del repositorio.
